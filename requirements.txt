@@ -1,0 +1,7 @@
+# Bibliotheken, die das Projekt braucht.
+# Installieren mit:  pip install -r requirements.txt
+fastapi==0.168.1        # Web-Framework: beantwortet Anfragen aus dem Browser
+uvicorn[standard]==0.57.0  # "Motor", der die FastAPI-App startet
+sqlmodel==0.0.50        # Datenbank-Tabellen als normale Python-Klassen
+pytest==9.2.0           # Tests ausfuehren
+httpx2==2.18.1          # wird von den Tests gebraucht, um die App "anzurufen"
