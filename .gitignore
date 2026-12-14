@@ -1,0 +1,11 @@
+# Virtuelle Umgebung (jeder legt sie selbst an)
+.venv/
+venv/
+# Python-Zwischendateien
+__pycache__/
+*.pyc
+.pytest_cache/
+# Lokale Datenbank (enthaelt Testdaten, gehoert nicht ins Repo)
+*.db
+# PyCharm-Einstellungen
+.idea/
