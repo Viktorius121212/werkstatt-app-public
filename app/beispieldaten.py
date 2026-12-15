@@ -6,7 +6,7 @@ Starten mit:   python -m app.beispieldaten
 
 from sqlmodel import Session, select
 
-from app.datenbank import engine, tabellen_anlegen
+from app.datenbank import datenbank_vorbereiten_oder_meldung, engine
 from app.modelle import Auftrag, Fahrzeug, Kunde, Positionsart, Preisposition, Werkstatt
 from app.verwaltung import nutzer_anlegen
 
@@ -17,7 +17,7 @@ DEMO_PASSWORT = "werkstatt123"
 
 
 def beispieldaten_anlegen() -> None:
-    tabellen_anlegen()
+    datenbank_vorbereiten_oder_meldung()
     with Session(engine) as session:
         # Nicht doppelt anlegen, wenn das Skript zweimal laeuft
         if session.exec(select(Werkstatt)).first():

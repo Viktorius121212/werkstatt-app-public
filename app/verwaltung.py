@@ -19,7 +19,7 @@ from getpass import getpass
 
 from sqlmodel import Session, select
 
-from app.datenbank import engine, tabellen_anlegen
+from app.datenbank import datenbank_vorbereiten_oder_meldung, engine
 from app.modelle import Nutzer, Werkstatt
 from app.sicherheit import passwort_hashen
 
@@ -107,7 +107,7 @@ def main() -> None:
     if len(sys.argv) != 2 or sys.argv[1] not in BEFEHLE:
         print(__doc__)
         return
-    tabellen_anlegen()
+    datenbank_vorbereiten_oder_meldung()
     with Session(engine) as session:
         BEFEHLE[sys.argv[1]](session)
 

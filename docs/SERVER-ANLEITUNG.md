@@ -226,10 +226,9 @@ scp root@DEINE-IP:~/werkstatt-app/backup-*.sql .
 
 ## Gut zu wissen
 
-- **Neue Datenbank-Spalten:** Die App legt beim Start fehlende *Tabellen* an,
-  aber keine neuen *Spalten* in bestehenden Tabellen. Solange nur getestet wird,
-  ist das egal. Bevor echte Kundendaten drin sind, bauen wir dafür
-  „Migrationen“ ein (Werkzeug Alembic).
+- **Updates behalten die Daten:** Beim Start passt die App die Datenbank selbst
+  an die neue Version an („Migrationen“, Werkzeug Alembic). Aufträge, KVAs und
+  Rechnungen bleiben erhalten. Vor großen Updates trotzdem ein Backup machen.
 - **E-Rechnung:** Für Privatkunden reicht das PDF. Für Firmenkunden wird die
   E-Rechnung (XRechnung/ZUGFeRD) ab 2027/2028 schrittweise Pflicht. Das wäre ein
   späterer Baustein.

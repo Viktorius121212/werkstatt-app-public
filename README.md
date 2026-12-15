@@ -65,14 +65,18 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    pytest
    ```
-   Am Ende sollte `69 passed` stehen.
+   Am Ende sollte `78 passed` stehen.
 
 ## Wissenswert
 
 - **Geld in Cent:** Preise sind ganze Zahlen in Cent (12,50 EUR = `1250`), damit es keine Rundungsfehler gibt.
 - **Mandanten:** Jede Tabelle hat `werkstatt_id`, damit die Daten der Werkstaetten getrennt bleiben.
-- **Datenbank neu anfangen:** Server stoppen (`Strg + C`), die Datei `werkstatt.db` loeschen,
-  dann `python -m app.beispieldaten` und neu starten. Noetig, wenn sich Tabellen geaendert haben.
+- **Updates behalten die Daten:** Beim Start passt die App die Datenbank selbst an neue
+  Versionen an (Werkzeug Alembic, Ordner `app/migrationen`). Nichts loeschen noetig.
+- **Datenbank neu anfangen (Testdaten):** Server stoppen (`Strg + C`), dann
+  `python -m app.zuruecksetzen` und neu starten. Loescht alles und legt die Beispieldaten neu an.
+- **Fuer Entwickler:** Nach einer Aenderung in `app/modelle.py` eine neue Migration erzeugen:
+  `alembic revision --autogenerate -m "Was geaendert wurde"`.
 - **Weitere Werkstatt / Nutzer anlegen:** `python -m app.verwaltung werkstatt` (Hilfe: `python -m app.verwaltung`).
 
 ## KI einstellen (Baustein 2)

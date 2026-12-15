@@ -34,7 +34,8 @@ from app.modelle import (Auftrag, Fahrzeug, Kostenvoranschlag, KundenEntscheidun
                          KVAStatus, Kunde, Nutzer, Rechnung, Werkstatt)
 from app.rechnung import heute
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
-                            andere_bearbeiter, anwesenheit_melden, kva_freigeben,
+                            KVAGibtEsSchon, andere_bearbeiter, anwesenheit_melden,
+                            kva_freigeben, offener_entwurf, wer_erstellt_gerade,
                             kva_ueberarbeiten_schalter)
 from app.routen_kunde import entscheidung_speichern
 
@@ -91,8 +92,10 @@ def auftragsliste(request: Request, nur: str = "alle", session: Session = Depend
 
 @router.get("/auftraege/{auftrag_id}")
 def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
+                  fehler: str = "",
                   session: Session = Depends(hole_session),
-                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                  nutzer: Nutzer = Depends(aktueller_nutzer)):
     auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
@@ -102,9 +105,15 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
         .where(Kostenvoranschlag.auftrag_id == auftrag.id)
         .order_by(Kostenvoranschlag.id.desc())
     ).all()
+    entwurf = offener_entwurf(session, auftrag.id)
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
-        "gespeichert": gespeichert,
+        "gespeichert": gespeichert, "fehler": fehler,
+        # Erstellt gerade jemand einen KVA? Gibt es schon einen Entwurf?
+        "erstellt_gerade": anzeigename(wer_erstellt_gerade(session, auftrag)),
+        "entwurf": entwurf,
+        # Wer hat den Entwurf GERADE offen? (nicht dasselbe wie "Zustaendig")
+        "entwurf_offen_bei": andere_bearbeiter(session, entwurf, nutzer) if entwurf else [],
         "alle_nutzer": nutzer_der_werkstatt(session, werkstatt.id),
         "rechnungen": session.exec(select(Rechnung).where(Rechnung.auftrag_id == auftrag.id)).all(),
         "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
@@ -115,14 +124,27 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
 def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
                            session: Session = Depends(hole_session),
                            ki=Depends(hole_ki),
-                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                           nutzer: Nutzer = Depends(aktueller_nutzer)):
     """Das Formular 'KVA erstellen' landet hier.
 
     Wir benutzen einfach den Schalter aus Baustein 2 und leiten danach
     zur KVA-Seite weiter (303 = "geh jetzt bitte zu dieser Seite").
+    Gibt es schon einen Entwurf, geht es zu dem. Erstellt gerade jemand
+    anders einen, zurueck zum Auftrag mit Hinweis.
     """
     hole_auftrag_oder_404(session, auftrag_id, werkstatt)
-    kva = kva_aus_befund_erzeugen(auftrag_id, BefundEingabe(befund=befund), session, ki, werkstatt)
+    try:
+        kva = kva_aus_befund_erzeugen(auftrag_id, BefundEingabe(befund=befund), session, ki,
+                                      werkstatt, nutzer)
+    except KVAGibtEsSchon as schon:
+        return RedirectResponse(f"/meister/kva/{schon.kva_id}?meldung=entwurf_vorhanden",
+                                status_code=303)
+    except HTTPException as fehler:
+        if fehler.status_code != 409:
+            raise
+        # Jemand anders erstellt gerade einen: Die Auftragsseite zeigt das selbst an
+        return RedirectResponse(f"/meister/auftraege/{auftrag_id}", status_code=303)
     return RedirectResponse(f"/meister/kva/{kva['id']}", status_code=303)
 
 

@@ -146,6 +146,13 @@ document.getElementById("neu-arbeit").addEventListener("click", async () => {
 // An Kunden senden: erst warten, bis alles gespeichert ist, dann wirklich abschicken
 document.getElementById("freigeben-formular").addEventListener("submit", async (ereignis) => {
   ereignis.preventDefault();  // noch nicht abschicken
+  // Erst frisch nachfragen, ob jemand anders den KVA gerade offen hat
+  const info = await anwesenheitMelden();
+  if (info && info.status !== "entwurf") return;  // wurde schon gesendet -> Meldung steht oben
+  if (info && info.andere.length > 0) {
+    const namen = info.andere.join(", ");
+    if (!confirm(`${namen} hat diesen KVA gerade offen. Trotzdem an den Kunden senden?`)) return;
+  }
   if (!confirm("KVA an den Kunden senden? Danach ist er gesperrt, bis der Kunde antwortet.")) return;
   try {
     await Promise.all(offeneSpeicherungen);
@@ -162,6 +169,12 @@ async function anwesenheitMelden() {
   const antwort = await fetch(`/kva/${kvaId}/anwesend`, {method: "POST"});
   if (!antwort.ok) return;
   const info = await antwort.json();
+  if (info.status !== "entwurf") {
+    // Jemand anders hat den KVA inzwischen an den Kunden gesendet -> alles sperren
+    allesSperren(`${info.geaendert_von || "Jemand"} hat diesen KVA an den Kunden gesendet. ` +
+                 "Bearbeiten ist nicht mehr möglich.");
+    return info;
+  }
   const kasten = document.getElementById("andere-bearbeiter");
   document.getElementById("andere-namen").textContent = info.andere.join(", ");
   kasten.hidden = info.andere.length === 0;
@@ -172,8 +185,20 @@ async function anwesenheitMelden() {
       zeigeVeraltet(`${info.geaendert_von || "Jemand"} hat diesen KVA gerade geändert.`);
     }
   }
+  return info;
 }
-setInterval(anwesenheitMelden, 30000);  // alle 30 Sekunden
+const wecker = setInterval(anwesenheitMelden, 15000);  // alle 15 Sekunden
+
+// Felder und Knoepfe sperren und erklaeren, warum
+function allesSperren(text) {
+  clearInterval(wecker);
+  for (const feld of document.querySelectorAll("#kva-tabelle input, #kva-tabelle button, " +
+                                                 "#neu-teil, #neu-arbeit, #freigeben-formular button")) {
+    feld.disabled = true;
+  }
+  document.getElementById("andere-bearbeiter").hidden = true;
+  zeigeVeraltet(text);
+}
 
 // Seite wird geschlossen: Bescheid sagen (sendBeacon klappt auch beim Schliessen)
 window.addEventListener("pagehide", () => navigator.sendBeacon(`/kva/${kvaId}/verlassen`));

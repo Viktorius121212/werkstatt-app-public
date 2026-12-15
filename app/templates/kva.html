@@ -32,6 +32,10 @@
   </div>
 {% endif %}
 
+{% if meldung == "entwurf_vorhanden" %}
+  <div class="hinweis info">Für diesen Auftrag gibt es schon diesen Entwurf – hier weiterarbeiten. Es wurde kein zweiter KVA angelegt.</div>
+{% endif %}
+
 {% if meldung == "email_ok" %}
   <div class="hinweis ok">✉️ E-Mail an den Kunden wurde verschickt.</div>
 {% elif meldung == "email_fehler" %}
@@ -45,7 +49,7 @@
 {% if kva.ersetzt_durch_id %}
   {# schon oben erklaert: ersetzt durch neue Version #}
 {% elif not gesperrt %}
-  {# Wird vom JavaScript alle 30 Sekunden aktualisiert #}
+  {# Wird vom JavaScript alle 15 Sekunden aktualisiert #}
   <div id="andere-bearbeiter" class="hinweis warnung" {% if not andere %}hidden{% endif %}>
     👀 <b><span id="andere-namen">{{ andere | join(", ") }}</span></b> hat diesen KVA gerade auch offen.
     Sprecht euch kurz ab, wer ihn bearbeitet.

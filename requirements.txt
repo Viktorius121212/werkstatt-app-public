@@ -9,3 +9,4 @@ reportlab==5.1.3        # baut die Rechnung als PDF
 tzdata==2026.6           # Zeitzonen (deutsche Uhrzeit), unter Windows noetig
 pytest==9.2.0           # Tests ausfuehren
 httpx2==2.18.1          # wird von den Tests gebraucht, um die App "anzurufen"
+alembic==1.20.1         # passt die Datenbank bei Updates an, ohne Daten zu verlieren
