@@ -15,6 +15,7 @@ Einstellungen (Umgebungsvariablen, sonst gelten die Standardwerte):
     KI_URL     Adresse der OpenAI-kompatiblen API   (Standard: Bionic auf dem Laptop)
     KI_MODELL  Name des Modells
     KI_AKTIV   "0" schaltet die KI ab -> es wird nur die Stichwortsuche benutzt
+    KI_SCHLUESSEL  API-Schluessel, falls der Anbieter einen verlangt (lokal nicht noetig)
 """
 
 import json
@@ -24,6 +25,7 @@ import urllib.request
 KI_URL = os.getenv("KI_URL", "http://localhost:1235/v1")
 KI_MODELL = os.getenv("KI_MODELL", "nemotron-3-nano-30b-a3b")
 KI_AKTIV = os.getenv("KI_AKTIV", "1") == "1"
+KI_SCHLUESSEL = os.getenv("KI_SCHLUESSEL", "")
 KI_TIMEOUT_SEKUNDEN = 120
 
 
@@ -75,10 +77,13 @@ def frage_ki(befund: str, preisliste) -> dict:
         "messages": [{"role": "user", "content": baue_anweisung(befund, preisliste)}],
         "temperature": 0.2,  # wenig "Kreativitaet", wir wollen verlaessliche Antworten
     }
+    kopfzeilen = {"Content-Type": "application/json"}
+    if KI_SCHLUESSEL:
+        kopfzeilen["Authorization"] = f"Bearer {KI_SCHLUESSEL}"
     request = urllib.request.Request(
         KI_URL.rstrip("/") + "/chat/completions",
         data=json.dumps(anfrage).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=kopfzeilen,
     )
     with urllib.request.urlopen(request, timeout=KI_TIMEOUT_SEKUNDEN) as antwort:
         daten = json.loads(antwort.read())

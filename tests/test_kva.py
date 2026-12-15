@@ -1,15 +1,22 @@
 """Tests fuer Baustein 2: KVA aus Befund. Laufen OHNE echte KI (Fake-KI)."""
 
+from sqlmodel import select
+
 from app.ki import hole_ki, json_aus_antwort, vorschlag_ohne_ki
 from app.main import app
 from app.modelle import Auftrag, Fahrzeug, Kunde, Preisposition, Werkstatt
 
 
 def lege_auftrag_an(session):
-    """Werkstatt mit kleiner Preisliste + Kunde + Auto + Auftrag."""
-    werkstatt = Werkstatt(name="Testwerkstatt", email="t@example.com", stundensatz_cent=10000)
-    session.add(werkstatt)
-    session.commit()
+    """Kleine Preisliste + Kunde + Auto + Auftrag in der Testwerkstatt.
+
+    Gibt es die Testwerkstatt (aus conftest.py) noch nicht, wird sie angelegt.
+    """
+    werkstatt = session.exec(select(Werkstatt).where(Werkstatt.name == "Testwerkstatt")).first()
+    if werkstatt is None:
+        werkstatt = Werkstatt(name="Testwerkstatt", email="t@example.com", stundensatz_cent=10000)
+        session.add(werkstatt)
+        session.commit()
     belaege = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Bremsbeläge vorne",
                             preis_cent=5500, einheit="Satz")
     oel = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Motoröl 5W-30",

@@ -199,3 +199,32 @@ class Rechnung(SQLModel, table=True):
     brutto_cent: int
     pdf: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
     erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+# ---------------------------------------------------------------------------
+# Baustein 6: Login
+# ---------------------------------------------------------------------------
+
+
+class Nutzer(SQLModel, table=True):
+    """Jemand aus einer Werkstatt, der sich anmelden darf (z. B. der Meister)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    email: str = Field(index=True, unique=True)  # damit meldet man sich an
+    name: str = ""
+    # NIE das Passwort selbst speichern, nur einen "Fingerabdruck" (Hash), siehe sicherheit.py
+    passwort_hash: str
+    aktiv: bool = True
+    erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+class Sitzung(SQLModel, table=True):
+    """Ein Anmelde-Ausweis. Der Browser bekommt ein Cookie mit einem zufaelligen Text,
+    wir speichern davon nur den Hash. Abmelden = Sitzung loeschen."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    nutzer_id: int = Field(foreign_key="nutzer.id", index=True)
+    gueltig_bis: datetime
+    erstellt_am: datetime = Field(default_factory=jetzt)

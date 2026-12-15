@@ -8,6 +8,11 @@ from sqlmodel import Session, select
 
 from app.datenbank import engine, tabellen_anlegen
 from app.modelle import Auftrag, Fahrzeug, Kunde, Positionsart, Preisposition, Werkstatt
+from app.verwaltung import nutzer_anlegen
+
+# Nur fuer den Test auf dem eigenen Laptop. Auf dem Server NICHT benutzen.
+DEMO_EMAIL = "meister@musterwerkstatt.de"
+DEMO_PASSWORT = "werkstatt123"
 
 
 def beispieldaten_anlegen() -> None:
@@ -52,9 +57,13 @@ def beispieldaten_anlegen() -> None:
         session.refresh(auto)
 
         session.add(Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=auto.id,
-                            befund="Bremsen vorne quietschen, Beläge fast runter."))
+                            befund="Bremsen vorne quietschen, Bremsbeläge fast runter."))
         session.commit()
+
+        # Login fuer die Musterwerkstatt (nur zum Ausprobieren!)
+        nutzer_anlegen(session, werkstatt.id, DEMO_EMAIL, DEMO_PASSWORT, name="Meister")
         print("Beispieldaten angelegt.")
+        print(f"Anmelden mit:  {DEMO_EMAIL}  /  Passwort: {DEMO_PASSWORT}")
 
 
 if __name__ == "__main__":

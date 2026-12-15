@@ -13,13 +13,14 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
 from app.datenbank import hole_session
 from app.modelle import (Auftrag, Fahrzeug, Kunde, Positionsart, Preisposition,
                          Werkstatt)
 from app.vorlagen import euro_zu_cent, templates
 
-router = APIRouter(prefix="/meister", include_in_schema=False)
+router = APIRouter(prefix="/meister", include_in_schema=False,
+                   dependencies=[Depends(aktueller_nutzer)])
 
 
 def leer_zu_none(text: Optional[str]) -> Optional[str]:

@@ -1,0 +1,14 @@
+{% extends "basis.html" %}
+{% block titel %}Anmelden – Werkstatt-App{% endblock %}
+{% block kopfzeile %}<span class="logo">🔧 Werkstatt-App</span>{% endblock %}
+
+{% block inhalt %}
+<form method="post" action="/login" class="karte" style="max-width: 400px; margin: 40px auto;">
+  <h1>Anmelden</h1>
+  {% if fehler %}<div class="hinweis fehler">E-Mail oder Passwort stimmt nicht.</div>{% endif %}
+  <input type="hidden" name="weiter" value="{{ weiter }}">
+  <label>E-Mail<input name="email" type="email" autocomplete="username" required autofocus></label>
+  <label>Passwort<input name="passwort" type="password" autocomplete="current-password" required></label>
+  <button type="submit" class="gross">Anmelden</button>
+</form>
+{% endblock %}

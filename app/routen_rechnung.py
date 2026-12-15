@@ -13,13 +13,14 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
 from app.datenbank import hole_session
 from app.modelle import Kostenvoranschlag, Rechnung, Werkstatt
 from app.rechnung import RechnungFehler, rechnung_erstellen
 from app.vorlagen import templates
 
-router = APIRouter(prefix="/meister", include_in_schema=False)
+router = APIRouter(prefix="/meister", include_in_schema=False,
+                   dependencies=[Depends(aktueller_nutzer)])
 
 
 @router.post("/kva/{kva_id}/rechnung")

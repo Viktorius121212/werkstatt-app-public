@@ -1,0 +1,4 @@
+# Bibliotheken fuer den Server (Docker). Enthaelt alles aus requirements.txt
+# plus den Treiber fuer PostgreSQL. Auf dem Laptop brauchst du diese Datei nicht.
+-r requirements.txt
+psycopg[binary]==3.3.10   # Verbindung zu PostgreSQL

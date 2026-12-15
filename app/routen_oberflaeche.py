@@ -12,13 +12,14 @@ Seiten:
     /meister/kva/{id}              KVA-Tabelle zum Bearbeiten und Freigeben,
                                    danach Kundenlink, WhatsApp, E-Mail (Baustein 4)
 
-Noch ohne Login (kommt in Baustein 6). Bis dahin sieht man alle Werkstaetten.
+Nur mit Login (Baustein 6). Jeder sieht nur die Daten SEINER Werkstatt.
 """
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
 from app.ki import hole_ki
@@ -32,11 +33,14 @@ from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erz
                             kva_freigeben)
 from app.routen_kunde import entscheidung_speichern
 
-router = APIRouter(prefix="/meister", include_in_schema=False)
+# Alle Seiten hier nur mit Login (Baustein 6)
+router = APIRouter(prefix="/meister", include_in_schema=False,
+                   dependencies=[Depends(aktueller_nutzer)])
 
-def hole_auftrag_oder_404(session: Session, auftrag_id: int) -> Auftrag:
+def hole_auftrag_oder_404(session: Session, auftrag_id: int, werkstatt: Werkstatt) -> Auftrag:
+    """Auftrag holen, aber NUR aus der eigenen Werkstatt (sonst 404)."""
     auftrag = session.get(Auftrag, auftrag_id)
-    if auftrag is None:
+    if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "Auftrag nicht gefunden")
     return auftrag
 
@@ -44,8 +48,11 @@ def hole_auftrag_oder_404(session: Session, auftrag_id: int) -> Auftrag:
 # --- Seite 1: Auftragsliste -------------------------------------------------
 
 @router.get("")
-def auftragsliste(request: Request, session: Session = Depends(hole_session)):
-    auftraege = session.exec(select(Auftrag).order_by(Auftrag.id.desc())).all()
+def auftragsliste(request: Request, session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    auftraege = session.exec(
+        select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id).order_by(Auftrag.id.desc())
+    ).all()
 
     zeilen = []
     for auftrag in auftraege:
@@ -65,8 +72,9 @@ def auftragsliste(request: Request, session: Session = Depends(hole_session)):
 
 @router.get("/auftraege/{auftrag_id}")
 def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
-                  session: Session = Depends(hole_session)):
-    auftrag = hole_auftrag_oder_404(session, auftrag_id)
+                  session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
     # Alle KVAs zu diesem Auftrag, neuester zuerst
@@ -86,14 +94,15 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
 @router.post("/auftraege/{auftrag_id}/kva")
 def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
                            session: Session = Depends(hole_session),
-                           ki=Depends(hole_ki)):
+                           ki=Depends(hole_ki),
+                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Das Formular 'KVA erstellen' landet hier.
 
     Wir benutzen einfach den Schalter aus Baustein 2 und leiten danach
     zur KVA-Seite weiter (303 = "geh jetzt bitte zu dieser Seite").
     """
-    hole_auftrag_oder_404(session, auftrag_id)
-    kva = kva_aus_befund_erzeugen(auftrag_id, BefundEingabe(befund=befund), session, ki)
+    hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    kva = kva_aus_befund_erzeugen(auftrag_id, BefundEingabe(befund=befund), session, ki, werkstatt)
     return RedirectResponse(f"/meister/kva/{kva['id']}", status_code=303)
 
 
@@ -101,8 +110,9 @@ def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
 
 @router.get("/kva/{kva_id}")
 def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "",
-              session: Session = Depends(hole_session)):
-    kva = hole_kva_oder_404(session, kva_id)
+              session: Session = Depends(hole_session),
+              werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     auftrag = session.get(Auftrag, kva.auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
@@ -130,16 +140,18 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
 
 
 @router.post("/kva/{kva_id}/freigeben")
-def kva_freigeben_formular(kva_id: int, session: Session = Depends(hole_session)):
-    kva_freigeben(kva_id, session)  # Schalter aus Baustein 2
+def kva_freigeben_formular(kva_id: int, session: Session = Depends(hole_session),
+                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva_freigeben(kva_id, session, werkstatt)  # Schalter aus Baustein 2
     return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
 
 
 @router.post("/kva/{kva_id}/email")
 def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
-                  session: Session = Depends(hole_session)):
+                  session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Schickt dem Kunden den Link per E-Mail (nur wenn SMTP eingerichtet ist)."""
-    kva = hole_kva_oder_404(session, kva_id)
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     if not kva.kunden_token:
         raise HTTPException(409, "Erst freigeben, dann senden")
     auftrag = session.get(Auftrag, kva.auftrag_id)
@@ -168,9 +180,10 @@ def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
 
 @router.post("/kva/{kva_id}/telefonisch")
 def kva_telefonisch(kva_id: int, entscheidung: KundenEntscheidung = Form(...),
-                    session: Session = Depends(hole_session)):
+                    session: Session = Depends(hole_session),
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Kunde hat am Telefon zu- oder abgesagt: Meister traegt es ein."""
-    kva = hole_kva_oder_404(session, kva_id)
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     if kva.status != KVAStatus.FREIGEGEBEN:
         raise HTTPException(409, "Erst freigeben")
     entscheidung_speichern(session, kva, entscheidung, telefonisch=True)
