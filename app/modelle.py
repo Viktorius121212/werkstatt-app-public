@@ -250,6 +250,17 @@ class Sitzung(SQLModel, table=True):
     erstellt_am: datetime = Field(default_factory=jetzt)
 
 
+class AuftragAnwesenheit(SQLModel, table=True):
+    """Wer hat welche Auftragsseite gerade offen? Gleiches Prinzip wie bei KVAAnwesenheit."""
+
+    __table_args__ = (UniqueConstraint("auftrag_id", "nutzer_id"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    auftrag_id: int = Field(foreign_key="auftrag.id", index=True)
+    nutzer_id: int = Field(foreign_key="nutzer.id")
+    zuletzt: datetime = Field(default_factory=jetzt)
+
+
 class KVAAnwesenheit(SQLModel, table=True):
     """Wer hat welchen KVA gerade offen? Der Browser meldet sich alle 15 Sekunden.
 

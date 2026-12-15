@@ -11,6 +11,7 @@ nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 nav a { color: #dbe6f5; text-decoration: none; font-size: 0.95em; }
 nav a:hover { color: white; }
 button.abmelden { background: none; color: #dbe6f5; padding: 0; font-size: 0.95em; }
+.angemeldet { color: white; font-weight: bold; font-size: 0.95em; margin-left: 10px; }
 select { font: inherit; padding: 8px; border: 1px solid #bbb; border-radius: 6px; width: 100%; }
 h3 { margin: 16px 0 4px; font-size: 1em; color: #1f3a5f; }
 .logo { color: white; text-decoration: none; font-weight: bold; font-size: 1.2em; }

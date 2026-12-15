@@ -19,7 +19,7 @@ from app.ki import hole_ki
 from app.kundenlink import jetzt, token_erzeugen
 from app.kva import (entwurf_aus_vorschlag, kva_ueberarbeiten, positionen_holen,
                      summen_berechnen)
-from app.modelle import (Auftrag, Auftragsstatus, Kostenvoranschlag, KVAPosition,
+from app.modelle import (Auftrag, AuftragAnwesenheit, Auftragsstatus, Kostenvoranschlag, KVAPosition,
                          KundenEntscheidung, KVAAnwesenheit, KVAStatus, Nutzer, Positionsart,
                          Preisposition, Werkstatt)
 
@@ -357,6 +357,69 @@ def kva_verlassen(kva_id: int, session: Session = Depends(hole_session),
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     for a in session.exec(select(KVAAnwesenheit).where(
             KVAAnwesenheit.kva_id == kva.id, KVAAnwesenheit.nutzer_id == nutzer.id)).all():
+        session.delete(a)
+    session.commit()
+    return {"ok": True}
+
+
+# --- Wer hat den Auftrag gerade offen? ----------------------------------------------
+
+def frisch(zuletzt) -> bool:
+    zuletzt = zuletzt if zuletzt.tzinfo else zuletzt.replace(tzinfo=timezone.utc)
+    return zuletzt >= jetzt() - timedelta(minutes=ANWESEND_MINUTEN)
+
+
+def wer_hat_auftrag_offen(session: Session, auftrag: Auftrag, nutzer: Nutzer) -> list[str]:
+    """Namen der ANDEREN, die den Auftrag oder einen seiner KVAs gerade offen haben."""
+    ids = set()
+    for a in session.exec(select(AuftragAnwesenheit).where(
+            AuftragAnwesenheit.auftrag_id == auftrag.id)).all():
+        if a.nutzer_id != nutzer.id and frisch(a.zuletzt):
+            ids.add(a.nutzer_id)
+    for a in session.exec(select(KVAAnwesenheit).join(
+            Kostenvoranschlag, Kostenvoranschlag.id == KVAAnwesenheit.kva_id).where(
+            Kostenvoranschlag.auftrag_id == auftrag.id)).all():
+        if a.nutzer_id != nutzer.id and frisch(a.zuletzt):
+            ids.add(a.nutzer_id)
+    return sorted(anzeigename(session.get(Nutzer, i)) for i in ids)
+
+
+def auftrag_anwesenheit_melden(session: Session, auftrag: Auftrag, nutzer: Nutzer) -> None:
+    eintrag = session.exec(select(AuftragAnwesenheit).where(
+        AuftragAnwesenheit.auftrag_id == auftrag.id,
+        AuftragAnwesenheit.nutzer_id == nutzer.id)).first()
+    if eintrag is None:
+        eintrag = AuftragAnwesenheit(auftrag_id=auftrag.id, nutzer_id=nutzer.id)
+    eintrag.zuletzt = jetzt()
+    session.add(eintrag)
+    session.commit()
+
+
+def hole_auftrag_der_werkstatt(session: Session, auftrag_id: int, werkstatt: Werkstatt) -> Auftrag:
+    auftrag = session.get(Auftrag, auftrag_id)
+    if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
+        raise HTTPException(404, "Auftrag nicht gefunden")
+    return auftrag
+
+
+@router.post("/auftraege/{auftrag_id}/anwesend")
+def auftrag_anwesend(auftrag_id: int, session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                     nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Die Auftragsseite meldet sich alle 15 Sekunden: "Ich habe ihn noch offen"."""
+    auftrag = hole_auftrag_der_werkstatt(session, auftrag_id, werkstatt)
+    auftrag_anwesenheit_melden(session, auftrag, nutzer)
+    return {"andere": wer_hat_auftrag_offen(session, auftrag, nutzer)}
+
+
+@router.post("/auftraege/{auftrag_id}/verlassen")
+def auftrag_verlassen(auftrag_id: int, session: Session = Depends(hole_session),
+                      werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                      nutzer: Nutzer = Depends(aktueller_nutzer)):
+    auftrag = hole_auftrag_der_werkstatt(session, auftrag_id, werkstatt)
+    for a in session.exec(select(AuftragAnwesenheit).where(
+            AuftragAnwesenheit.auftrag_id == auftrag.id,
+            AuftragAnwesenheit.nutzer_id == nutzer.id)).all():
         session.delete(a)
     session.commit()
     return {"ok": True}

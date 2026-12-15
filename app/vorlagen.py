@@ -30,9 +30,14 @@ def neue_antworten(request) -> dict:
     return {"neue_antworten": anzahl}
 
 
+def angemeldet(request) -> dict:
+    """Name des angemeldeten Nutzers fuer das Menue ("👤 Hans"), sonst leer."""
+    return {"angemeldet": getattr(request.state, "angemeldet", "")}
+
+
 # Ordner mit den Schablonen (app/templates)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates",
-                            context_processors=[neue_antworten])
+                            context_processors=[neue_antworten, angemeldet])
 
 
 def euro_ohne_zeichen(cent: int) -> str:

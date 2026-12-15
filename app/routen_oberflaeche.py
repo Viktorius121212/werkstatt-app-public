@@ -36,6 +36,7 @@ from app.rechnung import heute
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
                             KVAGibtEsSchon, andere_bearbeiter, anwesenheit_melden,
                             kva_freigeben, offener_entwurf, wer_erstellt_gerade,
+                            auftrag_anwesenheit_melden, wer_hat_auftrag_offen,
                             kva_ueberarbeiten_schalter)
 from app.routen_kunde import entscheidung_speichern
 
@@ -106,6 +107,8 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
         .order_by(Kostenvoranschlag.id.desc())
     ).all()
     entwurf = offener_entwurf(session, auftrag.id)
+    auftrag_anwesenheit_melden(session, auftrag, nutzer)
+    offen_bei = wer_hat_auftrag_offen(session, auftrag, nutzer)
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
         "gespeichert": gespeichert, "fehler": fehler,
@@ -113,7 +116,7 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
         "erstellt_gerade": anzeigename(wer_erstellt_gerade(session, auftrag)),
         "entwurf": entwurf,
         # Wer hat den Entwurf GERADE offen? (nicht dasselbe wie "Zustaendig")
-        "entwurf_offen_bei": andere_bearbeiter(session, entwurf, nutzer) if entwurf else [],
+        "offen_bei": offen_bei,
         "alle_nutzer": nutzer_der_werkstatt(session, werkstatt.id),
         "rechnungen": session.exec(select(Rechnung).where(Rechnung.auftrag_id == auftrag.id)).all(),
         "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),

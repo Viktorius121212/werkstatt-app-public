@@ -148,10 +148,7 @@ def test_kein_zweiter_entwurf_fuer_denselben_auftrag(client, session, werkstatt)
     seite = tom.get(f"/meister/auftraege/{auftrag.id}").text
     assert "Zum offenen Entwurf" in seite
 
-    # "Gerade geoeffnet von" zeigt nur die ANDEREN, nie einen selbst
-    client.get(f"/meister/kva/{kva['id']}")
-    assert "Gerade geöffnet von: <b>meister@test.de</b>" in tom.get(f"/meister/auftraege/{auftrag.id}").text
-    assert "Gerade geöffnet von" not in client.get(f"/meister/auftraege/{auftrag.id}").text
+
 
 
 def test_waehrend_die_ki_denkt_wartet_der_zweite(client, session, werkstatt):
@@ -248,6 +245,53 @@ def test_gesendeter_kva_sperrt_die_seite_beim_kollegen(client, session, werkstat
                         json={"menge": 9})
     assert antwort.status_code == 409
     assert "schon an den Kunden gesendet" in antwort.json()["detail"]
+
+
+# --- Wer ist angemeldet, wer hat den Auftrag offen -------------------------------------------
+
+def test_name_des_angemeldeten_steht_im_menue(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    assert "👤 Tom" in tom.get("/meister").text
+    assert "👤 meister@test.de" in client.get("/meister").text
+
+
+def test_auftrag_zeigt_wer_ihn_gerade_offen_hat(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    auftrag, _ = lege_auftrag_an(session)
+    seite = f"/meister/auftraege/{auftrag.id}"
+
+    tom.get(seite)                                       # Tom oeffnet den Auftrag
+    text = client.get(seite).text
+    assert 'id="offen-bei-namen">Tom<' in text
+    assert client.post(f"/auftraege/{auftrag.id}/anwesend").json()["andere"] == ["Tom"]
+    # Man sieht sich nie selbst
+    assert tom.post(f"/auftraege/{auftrag.id}/anwesend").json()["andere"] == ["meister@test.de"]
+
+    tom.post(f"/auftraege/{auftrag.id}/verlassen")       # Tom schliesst die Seite
+    assert client.post(f"/auftraege/{auftrag.id}/anwesend").json()["andere"] == []
+
+
+def test_auftrag_zeigt_auch_wer_den_kva_offen_hat(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    auftrag, kva = entwurf(client, session)
+    tom.get(f"/meister/kva/{kva['id']}")                 # Tom ist im KVA, nicht auf dem Auftrag
+    assert client.post(f"/auftraege/{auftrag.id}/anwesend").json()["andere"] == ["Tom"]
+
+
+def test_anwesenheit_nur_in_eigener_werkstatt(client, session):
+    fremd = Werkstatt(name="Andere", email="a@test.de")
+    session.add(fremd)
+    session.commit()
+    k = Kunde(werkstatt_id=fremd.id, name="K")
+    session.add(k)
+    session.commit()
+    f = Fahrzeug(werkstatt_id=fremd.id, kunde_id=k.id, kennzeichen="X", marke="VW", modell="Up")
+    session.add(f)
+    session.commit()
+    a = Auftrag(werkstatt_id=fremd.id, fahrzeug_id=f.id)
+    session.add(a)
+    session.commit()
+    assert client.post(f"/auftraege/{a.id}/anwesend").status_code == 404
 
 
 # --- Rechnungsnummern bei gleichzeitigem Klick -----------------------------------------------
