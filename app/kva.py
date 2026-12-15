@@ -18,10 +18,9 @@ def zeilensumme_cent(position: KVAPosition) -> int:
 
 
 def mwst_berechnen(netto_cent: int, mwst_prozent: int) -> int:
-    """UEBUNG: Mehrwertsteuer in Cent ausrechnen.
+    """Mehrwertsteuer in Cent ausrechnen.
 
     Beispiel: netto 10000 Cent (100,00 EUR), 19 % -> 1900 Cent.
-    Tipps stehen in tests/test_mwst.py.
     """
     netto = round(netto_cent * mwst_prozent/100)
     return netto  #

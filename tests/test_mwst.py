@@ -1,19 +1,4 @@
-"""
-UEBUNG: Mehrwertsteuer berechnen.
-
-Aufgabe: Schreib die Funktion mwst_berechnen() in app/kva.py fertig.
-Dann die Zeile "@pytest.mark.skip(...)" unten loeschen und "pytest" starten.
-
-Tipps (keine Loesung):
-1. Prozent heisst "von hundert": 19 % von etwas = etwas * 19 / 100.
-2. Das Ergebnis muss ein int sein (ganze Cent). Schau dir round() an.
-3. Probier im Kopf: 10000 Cent netto, 19 % -> wie viel Cent MwSt.?
-4. Knifflig: 1 Cent netto -> 0,19 Cent MwSt. Was soll da rauskommen?
-
-assert heisst: "Ich behaupte, das stimmt." Stimmt es nicht, schlaegt der Test fehl.
-"""
-
-import pytest
+"""Tests fuer die Mehrwertsteuer-Berechnung (app/kva.py)."""
 
 from app.kva import mwst_berechnen
 
