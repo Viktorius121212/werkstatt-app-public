@@ -47,7 +47,7 @@ def test_kva_erstellen_ueber_formular(client, session):
     # Der Test-Browser folgt der Weiterleitung automatisch zur KVA-Seite
     assert antwort.status_code == 200
     assert "/meister/kva/" in str(antwort.url)
-    assert "Bremsbelaege vorne" in antwort.text
+    assert "Bremsbeläge vorne" in antwort.text
     assert "55,00 €" in antwort.text          # Einzelpreis
     assert "65,45 €" in antwort.text          # brutto: 55,00 + 19 % = 65,45
     assert "KI war nicht erreichbar" not in antwort.text

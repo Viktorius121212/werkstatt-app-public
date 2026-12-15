@@ -30,7 +30,7 @@ class PositionNeu(SQLModel):
     art: Positionsart = Positionsart.TEIL
     bezeichnung: str
     menge: float = 1
-    einheit: str = "Stueck"
+    einheit: str = "Stück"
     einzelpreis_cent: int
 
 

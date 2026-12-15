@@ -91,7 +91,7 @@ class Preisposition(SQLModel, table=True):
     bezeichnung: str
     art: Positionsart = Positionsart.TEIL
     preis_cent: int  # netto, pro Einheit
-    einheit: str = "Stueck"  # z. B. "Stueck", "Satz", "Liter"
+    einheit: str = "Stück"  # z. B. "Stueck", "Satz", "Liter"
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +125,6 @@ class KVAPosition(SQLModel, table=True):
     art: Positionsart = Positionsart.TEIL
     bezeichnung: str
     menge: float = 1           # Stueckzahl, Liter oder Stunden (bei Arbeit)
-    einheit: str = "Stueck"
+    einheit: str = "Stück"
     einzelpreis_cent: int      # netto, pro Einheit
     preisposition_id: Optional[int] = Field(default=None, foreign_key="preisposition.id")

@@ -24,10 +24,10 @@ def beispieldaten_anlegen() -> None:
         session.refresh(werkstatt)
 
         preisliste = [
-            ("Bremsbelaege vorne", 5500, "Satz"),
+            ("Bremsbeläge vorne", 5500, "Satz"),
             ("Bremsscheiben vorne", 12000, "Satz"),
-            ("Motoroel 5W-30", 1250, "Liter"),
-            ("Oelfilter", 1400, "Stueck"),
+            ("Motoröl 5W-30", 1250, "Liter"),
+            ("Ölfilter", 1400, "Stück"),
         ]
         for bezeichnung, preis, einheit in preisliste:
             session.add(Preisposition(
@@ -47,7 +47,7 @@ def beispieldaten_anlegen() -> None:
         session.refresh(auto)
 
         session.add(Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=auto.id,
-                            befund="Bremsen vorne quietschen, Belaege fast runter."))
+                            befund="Bremsen vorne quietschen, Beläge fast runter."))
         session.commit()
         print("Beispieldaten angelegt.")
 

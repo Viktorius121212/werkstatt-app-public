@@ -86,17 +86,25 @@ def frage_ki(befund: str, preisliste) -> dict:
     return json_aus_antwort(text)
 
 
+def ohne_umlaute(text: str) -> str:
+    """Kleinschreiben und Umlaute ersetzen, damit "Beläge" und "Belaege" gleich aussehen."""
+    text = text.lower()
+    for umlaut, ersatz in [("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")]:
+        text = text.replace(umlaut, ersatz)
+    return text
+
+
 def vorschlag_ohne_ki(befund: str, preisliste) -> dict:
     """Ersatz, wenn keine KI laeuft: einfache Stichwortsuche.
 
-    Kommt ein Wort aus der Preisliste (z. B. "Bremsbelaege") im Befund vor,
+    Kommt ein Wort aus der Preisliste (z. B. "Bremsbeläge") im Befund vor,
     wird das Teil vorgeschlagen. Arbeitszeit: pauschal 1 Stunde.
     Der Meister korrigiert den Entwurf danach sowieso.
     """
-    befund_klein = befund.lower()
+    befund_klein = ohne_umlaute(befund)
     teile = []
     for p in preisliste:
-        hauptwort = p.bezeichnung.split()[0].lower()  # "Bremsbelaege vorne" -> "bremsbelaege"
+        hauptwort = ohne_umlaute(p.bezeichnung.split()[0])  # "Bremsbeläge vorne" -> "bremsbelaege"
         if hauptwort in befund_klein:
             teile.append({"preisposition_id": p.id, "menge": 1})
     return {"teile": teile, "arbeit": [{"bezeichnung": "Arbeitszeit laut Befund", "stunden": 1.0}]}
