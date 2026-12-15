@@ -99,6 +99,9 @@ class Auftrag(SQLModel, table=True):
     erstellt_am: datetime = Field(default_factory=jetzt)
     # Wer kuemmert sich um den Auftrag? (z. B. Tom Motorraeder, Hans Autos)
     zustaendig_id: Optional[int] = Field(default=None, foreign_key="nutzer.id", index=True)
+    # Wer erstellt GERADE einen KVA (die KI denkt nach)? Damit nicht zwei gleichzeitig klicken.
+    kva_in_arbeit_von_id: Optional[int] = Field(default=None, foreign_key="nutzer.id")
+    kva_in_arbeit_seit: Optional[datetime] = None
 
 
 class Positionsart(str, Enum):
@@ -248,7 +251,7 @@ class Sitzung(SQLModel, table=True):
 
 
 class KVAAnwesenheit(SQLModel, table=True):
-    """Wer hat welchen KVA gerade offen? Der Browser meldet sich alle 30 Sekunden.
+    """Wer hat welchen KVA gerade offen? Der Browser meldet sich alle 15 Sekunden.
 
     Damit kann die Seite anzeigen: "Tom bearbeitet diesen KVA gerade".
     """

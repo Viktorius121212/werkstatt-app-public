@@ -6,6 +6,7 @@
 <h1>{{ fahrzeug.kennzeichen }} <span class="status status-{{ auftrag.status.value }}">{{ status_text }}</span></h1>
 
 {% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
+{% if fehler %}<div class="hinweis fehler">❌ {{ fehler }}</div>{% endif %}
 
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
@@ -19,6 +20,7 @@
       {% endfor %}
     </select>
     <noscript><button type="submit">Speichern</button></noscript>
+    <span class="klein">(kümmert sich um den Auftrag)</span>
   </form>
   <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
   <details>
@@ -51,6 +53,20 @@
   {% endfor %}
 {% endif %}
 
+{% if erstellt_gerade %}
+  <h2>Befund</h2>
+  <div class="karte">{{ auftrag.befund or "–" }}</div>
+  <div class="hinweis warnung">⏳ <b>{{ erstellt_gerade }}</b> erstellt gerade einen KVA für diesen Auftrag (die KI denkt nach).
+    Die Seite lädt sich gleich von selbst neu.</div>
+  <script>setTimeout(() => { location.href = location.pathname; }, 5000);</script>
+{% elif entwurf %}
+  <h2>Befund</h2>
+  <div class="karte">{{ auftrag.befund or "–" }}</div>
+  {% if entwurf_offen_bei %}
+  <div class="hinweis warnung">👀 Gerade geöffnet von: <b>{{ entwurf_offen_bei | join(", ") }}</b></div>
+  {% endif %}
+  <p><a class="knopf aktiv" href="/meister/kva/{{ entwurf.id }}">✏️ Zum offenen Entwurf (KVA {{ entwurf.id }})</a></p>
+{% else %}
 {#
   Gibt es schon einen KVA, steht hier nur der Befund. Einen weiteren KVA (z. B. fuer
   Zusatzarbeiten) gibt es nur ueber das aufklappbare Feld, damit nicht aus Versehen
@@ -77,4 +93,5 @@
   <button name="knopf" type="submit" class="gross">{{ "Weiteren KVA erstellen" if kvas else "KVA erstellen" }}</button>
 </form>
 {% if kvas %}</details>{% endif %}
+{% endif %}
 {% endblock %}

@@ -1,7 +1,7 @@
 """Tests: Zwei Leute arbeiten gleichzeitig (Zustaendig, KVA-Stand, Rechnungsnummern)."""
 
 import threading
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -127,6 +127,127 @@ def test_hinweis_wer_gerade_bearbeitet(client, session, werkstatt):
 
     tom.post(f"/kva/{kva['id']}/verlassen")             # Tom schliesst die Seite
     assert client.post(f"/kva/{kva['id']}/anwesend").json()["andere"] == []
+
+
+# --- Zwei druecken gleichzeitig "KVA erstellen" ----------------------------------------------
+
+def test_kein_zweiter_entwurf_fuer_denselben_auftrag(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    auftrag, kva = entwurf(client, session)
+
+    # Tom drueckt danach auch "KVA erstellen" -> landet beim vorhandenen Entwurf
+    antwort = tom.post(f"/meister/auftraege/{auftrag.id}/kva", data={"befund": "Bremsen"},
+                       follow_redirects=False)
+    assert antwort.status_code == 303
+    assert antwort.headers["location"] == f"/meister/kva/{kva['id']}?meldung=entwurf_vorhanden"
+    assert len(session.exec(select(Kostenvoranschlag)).all()) == 1
+    # Ueber die Schnittstelle genauso: 409 statt zweitem KVA
+    assert tom.post(f"/auftraege/{auftrag.id}/kva", json={}).status_code == 409
+
+    # Auftragsseite zeigt keinen zweiten Knopf, sondern den Weg zum Entwurf
+    seite = tom.get(f"/meister/auftraege/{auftrag.id}").text
+    assert "Zum offenen Entwurf" in seite
+
+    # "Gerade geoeffnet von" zeigt nur die ANDEREN, nie einen selbst
+    client.get(f"/meister/kva/{kva['id']}")
+    assert "Gerade geöffnet von: <b>meister@test.de</b>" in tom.get(f"/meister/auftraege/{auftrag.id}").text
+    assert "Gerade geöffnet von" not in client.get(f"/meister/auftraege/{auftrag.id}").text
+
+
+def test_waehrend_die_ki_denkt_wartet_der_zweite(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    auftrag, belaege = lege_auftrag_an(session)
+    hans = session.exec(select(Nutzer).where(Nutzer.email == "meister@test.de")).one()
+
+    # Hans hat gerade "KVA erstellen" gedrueckt, die KI denkt noch (Schild haengt)
+    auftrag.kva_in_arbeit_von_id = hans.id
+    auftrag.kva_in_arbeit_seit = datetime.now(timezone.utc)
+    session.add(auftrag)
+    session.commit()
+
+    antwort = tom.post(f"/meister/auftraege/{auftrag.id}/kva", data={"befund": "Bremsen"})
+    assert "<b>meister@test.de</b> erstellt gerade einen KVA" in antwort.text
+    assert session.exec(select(Kostenvoranschlag)).all() == []
+
+    seite = tom.get(f"/meister/auftraege/{auftrag.id}").text
+    assert "<b>meister@test.de</b> erstellt gerade einen KVA" in seite
+
+    # Nach 3 Minuten gilt das Schild als vergessen (z. B. Browser abgestuerzt)
+    auftrag.kva_in_arbeit_seit = datetime.now(timezone.utc) - timedelta(minutes=10)
+    session.add(auftrag)
+    session.commit()
+    app.dependency_overrides[hole_ki] = lambda: fake_ki_mit_vorschlag({
+        "teile": [{"preisposition_id": belaege.id, "menge": 1}], "arbeit": []})
+    assert tom.post(f"/auftraege/{auftrag.id}/kva", json={}).status_code == 200
+    session.refresh(auftrag)
+    assert auftrag.kva_in_arbeit_von_id is None   # Schild wieder abgenommen
+
+
+def test_gleichzeitig_kva_erstellen_ergibt_einen_entwurf(tmp_path):
+    """Echte Parallelitaet: 6 Leute druecken im selben Moment -> genau 1 Entwurf."""
+    from app.datenbank import datenbank_vorbereiten, hole_session
+    from app.routen_kva import BefundEingabe, KVAGibtEsSchon, kva_aus_befund_erzeugen
+    from fastapi import HTTPException
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'x.db'}",
+                           connect_args={"check_same_thread": False, "timeout": 30})
+    datenbank_vorbereiten(engine)
+    with Session(engine) as s:
+        w = Werkstatt(name="W", email="w@test.de")
+        s.add(w)
+        s.commit()
+        n = Nutzer(werkstatt_id=w.id, email="a@b.de", name="A", passwort_hash="x")
+        k = Kunde(werkstatt_id=w.id, name="K")
+        s.add(n)
+        s.add(k)
+        s.commit()
+        f = Fahrzeug(werkstatt_id=w.id, kunde_id=k.id, kennzeichen="X-1", marke="VW", modell="Golf")
+        s.add(f)
+        s.commit()
+        a = Auftrag(werkstatt_id=w.id, fahrzeug_id=f.id, befund="Bremsen")
+        s.add(a)
+        s.commit()
+        wid, nid, aid = w.id, n.id, a.id
+
+    ergebnisse = []
+
+    def druecken():
+        with Session(engine) as s:
+            try:
+                kva_aus_befund_erzeugen(aid, BefundEingabe(befund="Bremsen"), s,
+                                        fake_ki_mit_vorschlag({"teile": [], "arbeit": []}),
+                                        s.get(Werkstatt, wid), s.get(Nutzer, nid))
+                ergebnisse.append("ok")
+            except (KVAGibtEsSchon, HTTPException):
+                ergebnisse.append("abgewiesen")
+
+    faeden = [threading.Thread(target=druecken) for _ in range(6)]
+    for t in faeden:
+        t.start()
+    for t in faeden:
+        t.join()
+    with Session(engine) as s:
+        assert len(s.exec(select(Kostenvoranschlag)).all()) == 1
+    assert ergebnisse.count("ok") == 1
+
+
+def test_gesendeter_kva_sperrt_die_seite_beim_kollegen(client, session, werkstatt):
+    tom = zweiter_kollege(session, werkstatt, session)
+    _, kva = entwurf(client, session)
+    tom.get(f"/meister/kva/{kva['id']}")               # Tom hat ihn offen
+    assert client.post(f"/kva/{kva['id']}/anwesend").json()["andere"] == ["Tom"]
+
+    client.post(f"/meister/kva/{kva['id']}/freigeben", data={"stand": str(kva["stand"])})
+
+    info = tom.post(f"/kva/{kva['id']}/anwesend").json()
+    assert info["status"] != "entwurf"
+    assert info["geaendert_von"] == "meister@test.de"
+    # Und falls Toms Browser doch noch etwas schickt: abgelehnt mit klarer Meldung
+    pos = kva["positionen"][0]["id"]
+    antwort = tom.patch(f"/kva/{kva['id']}/positionen/{pos}?stand={info['stand']}",
+                        json={"menge": 9})
+    assert antwort.status_code == 409
+    assert "schon an den Kunden gesendet" in antwort.json()["detail"]
 
 
 # --- Rechnungsnummern bei gleichzeitigem Klick -----------------------------------------------

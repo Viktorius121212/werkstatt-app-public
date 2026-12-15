@@ -54,7 +54,9 @@ class PositionAenderung(SQLModel):
 def kva_anzeigen(session: Session, kva: Kostenvoranschlag) -> dict:
     """KVA + Positionen + Summen in einem Paket."""
     positionen = positionen_holen(session, kva.id)
-    return {**kva.model_dump(), "positionen": positionen,
+    # model_dump: gleich in einfache Dicts umwandeln (die Datenbank-Objekte
+    # koennten sonst nach einem spaeteren commit "vergessen" sein)
+    return {**kva.model_dump(), "positionen": [p.model_dump() for p in positionen],
             **summen_berechnen(positionen, kva.mwst_prozent)}
 
 
@@ -95,24 +97,103 @@ def stand_hochzaehlen(session: Session, kva: Kostenvoranschlag, erwartet: Option
 
 def nur_im_entwurf(kva: Kostenvoranschlag) -> None:
     if kva.status != KVAStatus.ENTWURF:
-        raise HTTPException(409, "KVA ist schon freigegeben und kann nicht mehr geaendert werden")
+        raise HTTPException(409, "Dieser KVA wurde schon an den Kunden gesendet und kann "
+                                 "nicht mehr geändert werden. Bitte Seite neu laden.")
 
 
 # --- Die Schalter -----------------------------------------------------------
+
+KVA_SPERRE_MINUTEN = 3  # laenger denkt keine KI; danach gilt die Sperre als vergessen
+
+
+class KVAGibtEsSchon(HTTPException):
+    """Fuer den Auftrag gibt es schon einen Entwurf -> den bitte weiter bearbeiten."""
+
+    def __init__(self, kva_id: int):
+        super().__init__(409, f"Für diesen Auftrag gibt es schon einen Entwurf (KVA {kva_id}).")
+        self.kva_id = kva_id
+
+
+def offener_entwurf(session: Session, auftrag_id: int) -> Optional[Kostenvoranschlag]:
+    return session.exec(select(Kostenvoranschlag).where(
+        Kostenvoranschlag.auftrag_id == auftrag_id,
+        Kostenvoranschlag.status == KVAStatus.ENTWURF)).first()
+
+
+def wer_erstellt_gerade(session: Session, auftrag: Auftrag) -> Optional[Nutzer]:
+    """Wer hat gerade "KVA erstellen" gedrueckt und wartet auf die KI? (sonst None)"""
+    if auftrag.kva_in_arbeit_von_id is None or auftrag.kva_in_arbeit_seit is None:
+        return None
+    seit = auftrag.kva_in_arbeit_seit
+    seit = seit if seit.tzinfo else seit.replace(tzinfo=timezone.utc)
+    if seit < jetzt() - timedelta(minutes=KVA_SPERRE_MINUTEN):
+        return None
+    return session.get(Nutzer, auftrag.kva_in_arbeit_von_id)
+
+
+def kva_sperre_holen(session: Session, auftrag: Auftrag, nutzer: Nutzer) -> None:
+    """Setzt "Hans erstellt gerade einen KVA" - in EINEM Schritt in der Datenbank.
+
+    Bild dazu: Ein Schild an der Tuer "Besetzt". Wer zuerst kommt, haengt es hin;
+    der Zweite sieht es und wartet. Das Aufhaengen ist ein einziger UPDATE-Befehl mit
+    Bedingung "nur wenn noch kein Schild haengt", so koennen nicht zwei gleichzeitig.
+    """
+    grenze = jetzt() - timedelta(minutes=KVA_SPERRE_MINUTEN)
+    ergebnis = session.execute(
+        update(Auftrag)
+        .where(Auftrag.id == auftrag.id,
+               (Auftrag.kva_in_arbeit_von_id == None) | (Auftrag.kva_in_arbeit_seit < grenze))  # noqa: E711
+        .values(kva_in_arbeit_von_id=nutzer.id, kva_in_arbeit_seit=jetzt())
+        .execution_options(synchronize_session=False)
+    )
+    session.commit()  # sofort sichtbar machen, die KI braucht ja eine Weile
+    if ergebnis.rowcount == 0:
+        session.refresh(auftrag)
+        wer = anzeigename(wer_erstellt_gerade(session, auftrag)) or "Jemand"
+        raise HTTPException(409, f"{wer} erstellt gerade einen KVA für diesen Auftrag. "
+                                 "Bitte einen Moment warten.")
+
+
+def kva_sperre_loesen(session: Session, auftrag_id: int) -> None:
+    session.rollback()  # falls vorher etwas schiefging
+    session.execute(update(Auftrag).where(Auftrag.id == auftrag_id)
+                    .values(kva_in_arbeit_von_id=None, kva_in_arbeit_seit=None)
+                    .execution_options(synchronize_session=False))
+    session.commit()
+
 
 @router.post("/auftraege/{auftrag_id}/kva")
 def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
                             session: Session = Depends(hole_session),
                             ki=Depends(hole_ki),
-                            werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    """Befund -> KI-Vorschlag -> KVA-Entwurf mit Preisen aus der Preisliste."""
+                            werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                            nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Befund -> KI-Vorschlag -> KVA-Entwurf mit Preisen aus der Preisliste.
+
+    Gibt es schon einen Entwurf, oder erstellt gerade jemand anders einen,
+    kommt Fehler 409 statt eines zweiten KVA.
+    """
     auftrag = session.get(Auftrag, auftrag_id)
     if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "Auftrag nicht gefunden")
-    if eingabe.befund:
-        auftrag.befund = eingabe.befund
-    if not auftrag.befund.strip():
+    befund = eingabe.befund or auftrag.befund
+    if not befund.strip():
         raise HTTPException(400, "Befund ist leer")
+
+    kva_sperre_holen(session, auftrag, nutzer)
+    try:
+        return kva_mit_sperre_erzeugen(session, auftrag, befund, ki)
+    finally:
+        kva_sperre_loesen(session, auftrag_id)
+
+
+def kva_mit_sperre_erzeugen(session: Session, auftrag: Auftrag, befund: str, ki) -> dict:
+    # Erst NACH dem Schild pruefen, sonst koennten zwei gleichzeitig "kein Entwurf" sehen
+    entwurf = offener_entwurf(session, auftrag.id)
+    if entwurf is not None:
+        raise KVAGibtEsSchon(entwurf.id)
+    session.refresh(auftrag)
+    auftrag.befund = befund
 
     preisliste = session.exec(
         select(Preisposition).where(Preisposition.werkstatt_id == auftrag.werkstatt_id,
@@ -257,7 +338,7 @@ def anwesenheit_melden(session: Session, kva: Kostenvoranschlag, nutzer: Nutzer)
 def kva_anwesend(kva_id: int, session: Session = Depends(hole_session),
                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                  nutzer: Nutzer = Depends(aktueller_nutzer)):
-    """Die KVA-Seite meldet sich alle 30 Sekunden: "Ich habe ihn noch offen".
+    """Die KVA-Seite meldet sich alle 15 Sekunden: "Ich habe ihn noch offen".
 
     Antwort: wer sonst gerade dran ist, und der aktuelle Stand (hat jemand geaendert?).
     """

@@ -7,6 +7,7 @@ Meister-Oberflaeche:  http://127.0.0.1:8000/meister
 Automatische API-Doku:  http://127.0.0.1:8000/docs
 """
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -17,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.anmeldung import NichtAngemeldet, aktuelle_werkstatt
 from app.anmeldung import router as anmeldung_router
-from app.datenbank import tabellen_anlegen
+from app.datenbank import MELDUNG_ALTE_DATENBANK, DatenbankPasstNicht, datenbank_vorbereiten
 from app.modelle import Werkstatt
 from app.routen_kunde import router as kunde_router
 from app.routen_kva import router as kva_router
@@ -29,7 +30,11 @@ from app.routen_verwaltung import router as verwaltung_router
 @asynccontextmanager
 async def beim_start(app: FastAPI):
     # Alles vor "yield" passiert einmal beim Starten der App.
-    tabellen_anlegen()
+    try:
+        datenbank_vorbereiten()  # Datenbank auf neuesten Stand bringen (Daten bleiben)
+    except DatenbankPasstNicht as fehler:
+        print(MELDUNG_ALTE_DATENBANK.format(fehlt=fehler), flush=True)
+        os._exit(1)  # sofort beenden, ohne seitenlange Fehlermeldung darunter
     yield
     # Alles nach "yield" passiert beim Beenden (brauchen wir noch nicht).
 
