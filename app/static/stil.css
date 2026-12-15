@@ -1,0 +1,64 @@
+/* Aussehen aller Seiten. Bewusst schlicht: gross genug fuer Finger auf dem Handy. */
+
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  background: #f4f5f7;
+  color: #222;
+}
+header { background: #1f3a5f; padding: 12px 16px; }
+.logo { color: white; text-decoration: none; font-weight: bold; font-size: 1.2em; }
+main { max-width: 900px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.4em; }
+
+/* Karten (Auftragsliste, Infos) */
+.karte {
+  display: block;
+  background: white;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  color: inherit;
+  text-decoration: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+a.karte:hover { background: #eef3fa; }
+
+/* Status-Schildchen */
+.status { font-size: 0.75em; padding: 2px 8px; border-radius: 10px; background: #ddd; vertical-align: middle; }
+.status-kva_erstellt { background: #fff3c4; }
+.status-freigegeben { background: #c8f0d0; }
+
+/* Hinweise oben auf der KVA-Seite */
+.hinweis { padding: 12px 16px; border-radius: 8px; margin-bottom: 12px; }
+.warnung { background: #fff3c4; border: 1px solid #e0c050; }
+.ok { background: #c8f0d0; border: 1px solid #60b070; }
+
+/* Formulare und Knoepfe */
+textarea, input { font: inherit; padding: 8px; border: 1px solid #bbb; border-radius: 6px; width: 100%; box-sizing: border-box; }
+input:disabled { background: #f0f0f0; color: #555; border-color: #ddd; }
+button { font: inherit; padding: 8px 14px; border: none; border-radius: 6px; background: #dde3ea; cursor: pointer; }
+button.gross { background: #1f6feb; color: white; padding: 14px; width: 100%; margin-top: 10px; font-size: 1.1em; }
+button.loeschen { background: none; font-size: 1.2em; }
+
+/* KVA-Tabelle */
+table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; }
+th, td { padding: 6px; text-align: left; }
+th { background: #e8ecf1; font-size: 0.85em; }
+td.zeilensumme { white-space: nowrap; text-align: right; }
+
+.summen { background: white; border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+.summen div { display: flex; justify-content: space-between; padding: 2px 0; }
+.summen .brutto { font-weight: bold; font-size: 1.2em; border-top: 1px solid #ccc; margin-top: 4px; padding-top: 6px; }
+.klein { font-size: 0.85em; color: #666; }
+
+/* Handy (schmaler als 600 Pixel): jede Tabellenzeile wird eine Karte */
+@media (max-width: 600px) {
+  thead { display: none; }
+  table, tbody, tr, td { display: block; width: 100%; box-sizing: border-box; }
+  tr { margin-bottom: 10px; padding: 8px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); background: white; }
+  td { padding: 4px 0; }
+  td.zeilensumme { text-align: left; font-weight: bold; }
+  /* Spaltenname klein ueber jedes Feld schreiben (steht in data-label) */
+  td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75em; color: #666; }
+}

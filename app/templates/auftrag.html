@@ -1,0 +1,35 @@
+{% extends "basis.html" %}
+{% block titel %}Auftrag {{ auftrag.id }}{% endblock %}
+
+{% block inhalt %}
+<p><a href="/meister">← alle Aufträge</a></p>
+<h1>{{ fahrzeug.kennzeichen }} <span class="status status-{{ auftrag.status.value }}">{{ status_text }}</span></h1>
+
+<div class="karte">
+  <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
+  <b>Kunde:</b> {{ kunde.name }}<br>
+  {# UEBUNG: Hier soll der Kilometerstand stehen (siehe tests/test_oberflaeche.py) #}
+</div>
+
+{% if kvas %}
+  <h2>Kostenvoranschläge</h2>
+  {% for k in kvas %}
+    <a class="karte" href="/meister/kva/{{ k.id }}">
+      KVA {{ k.id }} – {{ "Freigegeben" if k.status.value == "freigegeben" else "Entwurf" }}
+    </a>
+  {% endfor %}
+{% endif %}
+
+<h2>Befund</h2>
+<!--
+  Ein ganz normales HTML-Formular. Beim Klick auf den Knopf schickt der Browser
+  den Text an /meister/auftraege/{{ auftrag.id }}/kva (siehe routen_oberflaeche.py).
+  Auf dem Handy: ins Feld tippen und das Mikrofon der Tastatur benutzen.
+-->
+<form method="post" action="/meister/auftraege/{{ auftrag.id }}/kva"
+      onsubmit="this.knopf.disabled = true; this.knopf.textContent = 'KI denkt nach …';">
+  <textarea name="befund" rows="6" required
+            placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …">{{ auftrag.befund }}</textarea>
+  <button name="knopf" type="submit" class="gross">KVA erstellen</button>
+</form>
+{% endblock %}

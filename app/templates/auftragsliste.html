@@ -1,0 +1,21 @@
+{% extends "basis.html" %}
+{% block titel %}Aufträge{% endblock %}
+
+{% block inhalt %}
+<h1>Aufträge</h1>
+
+{% if not zeilen %}
+  <p>Noch keine Aufträge. Testdaten anlegen mit <code>python -m app.beispieldaten</code></p>
+{% endif %}
+
+<!-- Jeder Auftrag ist eine anklickbare Karte -->
+{% for z in zeilen %}
+  <a class="karte" href="/meister/auftraege/{{ z.auftrag.id }}">
+    <strong>{{ z.fahrzeug.kennzeichen }}</strong>
+    – {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}
+    <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
+    <br>
+    <small>Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}</small>
+  </a>
+{% endfor %}
+{% endblock %}
