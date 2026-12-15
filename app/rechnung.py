@@ -25,6 +25,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.kva import positionen_holen, summen_berechnen, zeilensumme_cent
@@ -84,10 +86,7 @@ def rechnung_erstellen(session: Session, kva: Kostenvoranschlag,
     if schon_da:
         raise RechnungFehler(f"Für diesen KVA gibt es schon die Rechnung {schon_da.rechnungsnummer}.")
 
-    # Werkstatt "sperren", damit zwei gleichzeitige Klicks nicht dieselbe Nummer bekommen
-    werkstatt = session.exec(
-        select(Werkstatt).where(Werkstatt.id == kva.werkstatt_id).with_for_update()
-    ).one()
+    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
     auftrag = session.get(Auftrag, kva.auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
@@ -98,7 +97,7 @@ def rechnung_erstellen(session: Session, kva: Kostenvoranschlag,
 
     positionen = positionen_holen(session, kva.id)
     summen = summen_berechnen(positionen, kva.mwst_prozent)
-    nummer = werkstatt.naechste_rechnungsnummer
+    nummer = naechste_nummer_ziehen(session, werkstatt.id)
     rechnung = Rechnung(
         werkstatt_id=werkstatt.id, auftrag_id=auftrag.id, kva_id=kva.id,
         nummer=nummer, rechnungsnummer=f"RE-{nummer:05d}",
@@ -108,12 +107,36 @@ def rechnung_erstellen(session: Session, kva: Kostenvoranschlag,
     )
     rechnung.pdf = rechnung_als_pdf(rechnung, werkstatt, kunde, fahrzeug, positionen)
 
-    werkstatt.naechste_rechnungsnummer = nummer + 1
     auftrag.status = Auftragsstatus.ABGERECHNET
-    session.add_all([rechnung, werkstatt, auftrag])
-    session.commit()  # erst hier wird alles zusammen gespeichert -> keine Luecken
+    session.add_all([rechnung, auftrag])
+    try:
+        session.commit()  # erst hier wird alles zusammen gespeichert -> keine Luecken
+    except IntegrityError:
+        # Zwei Klicks gleichzeitig auf denselben KVA: der zweite scheitert an "1 Rechnung pro KVA".
+        # rollback nimmt auch das Hochzaehlen der Nummer zurueck -> keine Luecke.
+        session.rollback()
+        raise RechnungFehler("Für diesen KVA wurde gerade schon eine Rechnung erstellt.")
     session.refresh(rechnung)
     return rechnung
+
+
+def naechste_nummer_ziehen(session: Session, werkstatt_id: int) -> int:
+    """Zieht die naechste Rechnungsnummer - sicher, auch wenn zwei gleichzeitig klicken.
+
+    Bild dazu: wie der Nummernautomat beim Amt. "Zaehler um 1 hoch und mir die Nummer
+    geben" passiert in EINEM Schritt in der Datenbank (UPDATE ... RETURNING).
+    Die Datenbank laesst dabei niemand anderen an diese Zeile, bis wir fertig sind
+    (PostgreSQL sperrt die Zeile, SQLite die ganze Datei). Der Zweite wartet kurz
+    und bekommt dann die naechste Nummer.
+    Geht danach etwas schief, macht rollback auch das Hochzaehlen rueckgaengig.
+    """
+    neu = session.execute(
+        update(Werkstatt).where(Werkstatt.id == werkstatt_id)
+        .values(naechste_rechnungsnummer=Werkstatt.naechste_rechnungsnummer + 1)
+        .returning(Werkstatt.naechste_rechnungsnummer)
+        .execution_options(synchronize_session=False)
+    ).scalar_one()
+    return neu - 1
 
 
 def rechnung_als_pdf(rechnung: Rechnung, werkstatt: Werkstatt, kunde: Kunde,

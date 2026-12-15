@@ -63,7 +63,8 @@ templates.env.globals["zeilensumme"] = zeilensumme_cent
 # Status auf Deutsch fuer die Anzeige
 STATUS_TEXT = {
     "offen": "Offen",
-    "kva_erstellt": "KVA erstellt",
+    "kva_erstellt": "KVA in Arbeit",
+    "gesendet": "Beim Kunden, wartet",
     "freigegeben": "Vom Kunden freigegeben",
     "abgelehnt": "Vom Kunden abgelehnt",
     "erledigt": "Erledigt",

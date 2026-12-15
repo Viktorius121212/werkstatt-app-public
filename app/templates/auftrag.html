@@ -10,6 +10,16 @@
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
   <b>Kunde:</b> {{ kunde.name }}{% if kunde.telefon %} · {{ kunde.telefon }}{% endif %}<br>
+  <form method="post" action="/meister/auftraege/{{ auftrag.id }}/zustaendig" class="zeile">
+    <b>Zuständig:</b>
+    <select name="zustaendig_id" onchange="this.form.submit()">
+      <option value="">– niemand –</option>
+      {% for n in alle_nutzer %}
+        <option value="{{ n.id }}" {% if n.id == auftrag.zustaendig_id %}selected{% endif %}>{{ n.name or n.email }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit">Speichern</button></noscript>
+  </form>
   <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
   <details>
     <summary>Kunde und Fahrzeug bearbeiten</summary>
@@ -23,7 +33,7 @@
 {% if rechnungen %}
   <h2>Rechnungen</h2>
   {% for r in rechnungen %}
-    <a class="karte" href="/meister/rechnungen/{{ r.id }}.pdf">📄 {{ r.rechnungsnummer }} · {{ r.brutto_cent | euro }}</a>
+    <a class="karte" href="/meister/rechnungen/{{ r.id }}">📄 {{ r.rechnungsnummer }} · {{ r.brutto_cent | euro }}</a>
   {% endfor %}
 {% endif %}
 
@@ -34,14 +44,27 @@
       {% if k.antwort_ungelesen %}<span class="status status-neu">🔔 Neu</span>{% endif %}
       KVA {{ k.id }}{% if k.version > 1 %} (Version {{ k.version }}){% endif %} –
       {% if k.ersetzt_durch_id %}ersetzt durch neue Version
-      {% elif k.kunde_entscheidung %}vom Kunden {{ k.kunde_entscheidung.value }}
-      {% elif k.status.value == "freigegeben" %}Freigegeben, wartet auf Kunden
+      {% elif k.kunde_entscheidung %}{{ 'Kunde hat zugestimmt' if k.kunde_entscheidung.value == 'angenommen' else 'Kunde hat abgelehnt' }}
+      {% elif k.status.value == "freigegeben" %}an Kunden gesendet, wartet auf Antwort
       {% else %}Entwurf{% endif %}
     </a>
   {% endfor %}
 {% endif %}
 
-<h2>Befund</h2>
+{#
+  Gibt es schon einen KVA, steht hier nur der Befund. Einen weiteren KVA (z. B. fuer
+  Zusatzarbeiten) gibt es nur ueber das aufklappbare Feld, damit nicht aus Versehen
+  zwei KVAs fuer dieselbe Arbeit entstehen. Aendern geht im KVA mit "Ueberarbeiten".
+#}
+{% if kvas %}
+  <h2>Befund</h2>
+  <div class="karte">{{ auftrag.befund or "–" }}</div>
+  <details class="karte">
+    <summary>Weiteren KVA erstellen (z. B. für Zusatzarbeiten)</summary>
+    <p class="klein">Der bisherige KVA bleibt, wie er ist. Lehnt der Kunde ab, im KVA lieber „Überarbeiten“ benutzen.</p>
+{% else %}
+  <h2>Befund</h2>
+{% endif %}
 <!--
   Ein ganz normales HTML-Formular. Beim Klick auf den Knopf schickt der Browser
   den Text an /meister/auftraege/{{ auftrag.id }}/kva (siehe routen_oberflaeche.py).
@@ -51,6 +74,7 @@
       onsubmit="this.knopf.disabled = true; this.knopf.textContent = 'KI denkt nach …';">
   <textarea name="befund" rows="6" required
             placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …">{{ auftrag.befund }}</textarea>
-  <button name="knopf" type="submit" class="gross">KVA erstellen</button>
+  <button name="knopf" type="submit" class="gross">{{ "Weiteren KVA erstellen" if kvas else "KVA erstellen" }}</button>
 </form>
+{% if kvas %}</details>{% endif %}
 {% endblock %}

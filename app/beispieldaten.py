@@ -12,6 +12,7 @@ from app.verwaltung import nutzer_anlegen
 
 # Nur fuer den Test auf dem eigenen Laptop. Auf dem Server NICHT benutzen.
 DEMO_EMAIL = "meister@musterwerkstatt.de"
+DEMO_EMAIL_2 = "tom@musterwerkstatt.de"
 DEMO_PASSWORT = "werkstatt123"
 
 
@@ -56,15 +57,28 @@ def beispieldaten_anlegen() -> None:
         session.commit()
         session.refresh(auto)
 
-        session.add(Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=auto.id,
+        # Zwei Logins (nur zum Ausprobieren!): Hans macht Autos, Tom Motorraeder
+        hans = nutzer_anlegen(session, werkstatt.id, DEMO_EMAIL, DEMO_PASSWORT, name="Hans")
+        tom = nutzer_anlegen(session, werkstatt.id, DEMO_EMAIL_2, DEMO_PASSWORT, name="Tom")
+
+        session.add(Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=auto.id, zustaendig_id=hans.id,
                             befund="Bremsen vorne quietschen, Bremsbeläge fast runter."))
+
+        bikerin = Kunde(werkstatt_id=werkstatt.id, name="Erika Schmidt", telefon="0160 7654321",
+                        strasse="Am Deich 3", plz="27749", ort="Delmenhorst")
+        session.add(bikerin)
+        session.commit()
+        motorrad = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=bikerin.id, kennzeichen="DEL-EK 7",
+                            marke="Honda", modell="CB 500 F", km_stand=23400)
+        session.add(motorrad)
+        session.commit()
+        session.add(Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=motorrad.id, zustaendig_id=tom.id,
+                            befund="Ölwechsel mit Ölfilter, Inspektion."))
         session.commit()
 
-        # Login fuer die Musterwerkstatt (nur zum Ausprobieren!)
-        nutzer_anlegen(session, werkstatt.id, DEMO_EMAIL, DEMO_PASSWORT, name="Meister")
         print("Beispieldaten angelegt.")
-        print(f"Anmelden mit:  {DEMO_EMAIL}  /  Passwort: {DEMO_PASSWORT}")
-
+        print(f"Anmelden als Hans:  {DEMO_EMAIL}  /  Passwort: {DEMO_PASSWORT}")
+        print(f"Anmelden als Tom:   {DEMO_EMAIL_2}  /  Passwort: {DEMO_PASSWORT}")
 
 if __name__ == "__main__":
     beispieldaten_anlegen()

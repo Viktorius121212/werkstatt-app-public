@@ -68,7 +68,7 @@ def test_kunde_lehnt_ab_mit_nachricht(client, session):
 
     # Der Meister sieht das auf seiner KVA-Seite
     seite = client.get(f"/meister/kva/{kva.id}").text
-    assert "Abgelehnt" in seite
+    assert "hat abgelehnt" in seite
     assert "Zu teuer" in seite
 
 
@@ -128,7 +128,7 @@ def test_email_mit_werkstattname_und_reply_to(client, session, monkeypatch):
 
     kva = freigegebener_kva(client, session)
     seite = client.get(f"/meister/kva/{kva.id}").text
-    assert "Per E-Mail senden" in seite
+    assert "Per E-Mail schicken" in seite
 
     antwort = client.post(f"/meister/kva/{kva.id}/email", data={"an": "kunde@example.com"})
     assert "E-Mail an den Kunden wurde verschickt" in antwort.text

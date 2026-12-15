@@ -13,9 +13,9 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer, nutzer_der_werkstatt
 from app.datenbank import hole_session
-from app.modelle import (Auftrag, Fahrzeug, Kunde, Positionsart, Preisposition,
+from app.modelle import (Auftrag, Fahrzeug, Kunde, Nutzer, Positionsart, Preisposition,
                          Werkstatt)
 from app.vorlagen import euro_zu_cent, templates
 
@@ -54,8 +54,26 @@ def kennzeichen_vergleich(text: str) -> str:
 # --- Neuer Auftrag -------------------------------------------------------------
 
 @router.get("/auftraege/neu")
-def auftrag_neu_seite(request: Request, werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    return templates.TemplateResponse(request, "auftrag_neu.html", {"werkstatt": werkstatt})
+def auftrag_neu_seite(request: Request, session: Session = Depends(hole_session),
+                      werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                      nutzer: Nutzer = Depends(aktueller_nutzer)):
+    return templates.TemplateResponse(request, "auftrag_neu.html", {
+        "werkstatt": werkstatt, "alle_nutzer": nutzer_der_werkstatt(session, werkstatt.id),
+        "ich": nutzer,
+    })
+
+
+def pruefe_zustaendig(session: Session, zustaendig_id: str, werkstatt: Werkstatt):
+    """Formularwert ('' = niemand, sonst Nummer) pruefen.
+    Nur Leute aus der EIGENEN Werkstatt duerfen zustaendig sein."""
+    if not zustaendig_id.strip():
+        return None
+    if not zustaendig_id.strip().isdigit():
+        raise HTTPException(400, "Unbekannter Mitarbeiter")
+    nutzer = session.get(Nutzer, int(zustaendig_id))
+    if nutzer is None or nutzer.werkstatt_id != werkstatt.id:
+        raise HTTPException(400, "Unbekannter Mitarbeiter")
+    return nutzer.id
 
 
 @router.post("/auftraege/neu")
@@ -64,9 +82,10 @@ def auftrag_neu_speichern(
     fin: str = Form(""), km_stand: str = Form(""),
     kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
     kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
-    befund: str = Form(""),
+    befund: str = Form(""), zustaendig_id: str = Form(""),
     session: Session = Depends(hole_session),
     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+    nutzer: Nutzer = Depends(aktueller_nutzer),
 ):
     """Kennt die Werkstatt das Kennzeichen schon, nehmen wir Fahrzeug und Kunde von damals."""
     fahrzeug = None
@@ -95,7 +114,10 @@ def auftrag_neu_speichern(
     session.commit()
     session.refresh(fahrzeug)
 
-    auftrag = Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=fahrzeug.id, befund=befund.strip())
+    # Ohne Auswahl ist zustaendig, wer den Auftrag anlegt
+    zustaendig = pruefe_zustaendig(session, zustaendig_id, werkstatt) or nutzer.id
+    auftrag = Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=fahrzeug.id, befund=befund.strip(),
+                      zustaendig_id=zustaendig)
     session.add(auftrag)
     session.commit()
     session.refresh(auftrag)
@@ -132,6 +154,19 @@ def auftrag_daten_speichern(
     kunde.plz = leer_zu_none(kunde_plz)
     kunde.ort = leer_zu_none(kunde_ort)
     session.add_all([fahrzeug, kunde])
+    session.commit()
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?gespeichert=1", status_code=303)
+
+
+@router.post("/auftraege/{auftrag_id}/zustaendig")
+def zustaendig_aendern(auftrag_id: int, zustaendig_id: str = Form(""),
+                       session: Session = Depends(hole_session),
+                       werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    auftrag = session.get(Auftrag, auftrag_id)
+    if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
+        raise HTTPException(404, "Auftrag nicht gefunden")
+    auftrag.zustaendig_id = pruefe_zustaendig(session, zustaendig_id, werkstatt)
+    session.add(auftrag)
     session.commit()
     return RedirectResponse(f"/meister/auftraege/{auftrag_id}?gespeichert=1", status_code=303)
 

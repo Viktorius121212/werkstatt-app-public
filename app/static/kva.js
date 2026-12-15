@@ -11,8 +11,10 @@ const kvaId = tabelle.dataset.kvaId;
 const mwstProzent = Number(tabelle.dataset.mwst);
 const stundensatzCent = Number(tabelle.dataset.stundensatz);
 const statusZeile = document.getElementById("speicher-status");
+// Stand des KVA, den dieser Bildschirm kennt (siehe stand_hochzaehlen in routen_kva.py)
+let stand = Number(tabelle.dataset.stand);
 
-// Merkt sich laufende Speichervorgaenge, damit "Freigeben" darauf warten kann
+// Merkt sich laufende Speichervorgaenge, damit "An Kunden senden" darauf warten kann
 let offeneSpeicherungen = [];
 
 
@@ -54,19 +56,46 @@ function zeigeSummen(kva) {
 
 // --- 2) Beim Server speichern -------------------------------------------------
 
+// Zeigt die rote Leiste "Jemand anders hat geaendert - Seite neu laden"
+function zeigeVeraltet(text) {
+  document.getElementById("veraltet-text").textContent = text;
+  document.getElementById("veraltet").hidden = false;
+  document.getElementById("veraltet").scrollIntoView({behavior: "smooth"});
+}
+
+// Speichervorgaenge laufen NACHEINANDER (wie eine Warteschlange an der Kasse),
+// damit jeder den richtigen Stand mitschickt.
+let warteschlange = Promise.resolve();
+
+function anServer(methode, adresse, daten) {
+  const naechster = warteschlange.then(() => wirklichSenden(methode, adresse, daten));
+  warteschlange = naechster.catch(() => {});  // ein Fehler soll die Schlange nicht blockieren
+  return naechster;
+}
+
 // Schickt eine Anfrage an einen Schalter und zeigt danach die Summen vom Server.
-async function anServer(methode, adresse, daten) {
+async function wirklichSenden(methode, adresse, daten) {
   statusZeile.textContent = "Speichere …";
+  adresse += (adresse.includes("?") ? "&" : "?") + "stand=" + stand;
   const antwort = await fetch(adresse, {
     method: methode,
     headers: {"Content-Type": "application/json"},
     body: daten ? JSON.stringify(daten) : undefined,
   });
+  if (antwort.status === 409) {
+    // Jemand anders war schneller: NICHT ueberschreiben, sondern Bescheid sagen
+    const fehler = await antwort.json();
+    statusZeile.textContent = "❌ Nicht gespeichert";
+    zeigeVeraltet(fehler.detail);
+    throw new Error("Veraltet");
+  }
   if (!antwort.ok) {
     statusZeile.textContent = "❌ Fehler beim Speichern (" + antwort.status + ")";
     throw new Error("Speichern fehlgeschlagen");
   }
   const kva = await antwort.json();
+  stand = kva.stand;
+  document.getElementById("stand-feld").value = stand;
   zeigeSummen(kva);
   statusZeile.textContent = "✓ Gespeichert";
   return kva;
@@ -114,10 +143,37 @@ document.getElementById("neu-arbeit").addEventListener("click", async () => {
   location.reload();
 });
 
-// Freigeben: erst warten, bis alles gespeichert ist, dann wirklich abschicken
+// An Kunden senden: erst warten, bis alles gespeichert ist, dann wirklich abschicken
 document.getElementById("freigeben-formular").addEventListener("submit", async (ereignis) => {
   ereignis.preventDefault();  // noch nicht abschicken
-  if (!confirm("KVA freigeben? Danach kann nichts mehr geändert werden.")) return;
-  await Promise.all(offeneSpeicherungen);
+  if (!confirm("KVA an den Kunden senden? Danach ist er gesperrt, bis der Kunde antwortet.")) return;
+  try {
+    await Promise.all(offeneSpeicherungen);
+  } catch {
+    return;  // etwas wurde nicht gespeichert -> nicht senden
+  }
   ereignis.target.submit();   // jetzt abschicken
 });
+
+
+// --- Wer hat den KVA sonst noch offen? -------------------------------------------
+
+async function anwesenheitMelden() {
+  const antwort = await fetch(`/kva/${kvaId}/anwesend`, {method: "POST"});
+  if (!antwort.ok) return;
+  const info = await antwort.json();
+  const kasten = document.getElementById("andere-bearbeiter");
+  document.getElementById("andere-namen").textContent = info.andere.join(", ");
+  kasten.hidden = info.andere.length === 0;
+  // Hat jemand anders inzwischen etwas geaendert, das dieser Bildschirm nicht kennt?
+  if (info.stand !== stand) {
+    await warteschlange;  // vielleicht ist es nur die eigene, noch laufende Speicherung
+    if (info.stand > stand) {
+      zeigeVeraltet(`${info.geaendert_von || "Jemand"} hat diesen KVA gerade geändert.`);
+    }
+  }
+}
+setInterval(anwesenheitMelden, 30000);  // alle 30 Sekunden
+
+// Seite wird geschlossen: Bescheid sagen (sendBeacon klappt auch beim Schliessen)
+window.addEventListener("pagehide", () => navigator.sendBeacon(`/kva/${kvaId}/verlassen`));

@@ -3,12 +3,33 @@
 
 {% block inhalt %}
 <h1>Rechnungen</h1>
-{% for r in rechnungen %}
-  <a class="karte" href="/meister/rechnungen/{{ r.id }}.pdf">
-    <strong>{{ r.rechnungsnummer }}</strong> · {{ r.rechnungsdatum.strftime("%d.%m.%Y") }} · {{ r.kunde_name }}
-    <span style="float:right">{{ r.brutto_cent | euro }} 📄</span>
+
+{# Suche: ein ganz normales Formular, die Werte landen in der Adresse (?suche=...) #}
+<form method="get" action="/meister/rechnungen" class="karte raster">
+  <label>Suche (Nummer, Kunde, Kennzeichen)<input name="suche" value="{{ suche }}" placeholder="z. B. Mustermann oder OL-AB"></label>
+  <label>Von<input type="date" name="von" value="{{ von }}"></label>
+  <label>Bis<input type="date" name="bis" value="{{ bis }}"></label>
+  <div class="zeile">
+    <button type="submit">Suchen</button>
+    {% if suche or von or bis %}<a class="knopf" href="/meister/rechnungen">Alle zeigen</a>{% endif %}
+  </div>
+</form>
+
+{% if zeilen %}
+  <p class="klein">{{ zeilen | length }} Rechnung{{ "en" if zeilen | length != 1 }}, zusammen {{ summe | euro }} brutto</p>
+{% endif %}
+
+{% for z in zeilen %}
+  <a class="karte" href="/meister/rechnungen/{{ z.rechnung.id }}">
+    <strong>{{ z.rechnung.rechnungsnummer }}</strong> · {{ z.rechnung.rechnungsdatum.strftime("%d.%m.%Y") }}
+    <span style="float:right">{{ z.rechnung.brutto_cent | euro }}</span><br>
+    <small>{{ z.rechnung.kunde_name }} · {{ z.kennzeichen }}</small>
   </a>
 {% else %}
-  <p>Noch keine Rechnungen. Eine Rechnung erstellst du auf der Seite eines angenommenen Kostenvoranschlags.</p>
+  {% if suche or von or bis %}
+    <p>Keine Rechnung gefunden.</p>
+  {% else %}
+    <p>Noch keine Rechnungen. Eine Rechnung erstellst du in einem KVA, dem der Kunde zugestimmt hat.</p>
+  {% endif %}
 {% endfor %}
 {% endblock %}

@@ -49,11 +49,13 @@ def test_abgelehnten_kva_ueberarbeiten(client, session):
     assert neu.kunde_entscheidung.value == "angenommen"
 
 
-def test_auch_ohne_antwort_ueberarbeitbar(client, session):
+def test_ohne_antwort_bleibt_gesperrt(client, session):
+    """Solange der Kunde nicht geantwortet hat, gibt es kein Ueberarbeiten."""
     kva = freigegebener_kva(client, session)
-    antwort = client.post(f"/kva/{kva.id}/ueberarbeiten")
-    assert antwort.status_code == 200
-    assert antwort.json()["version"] == 2
+    seite = client.get(f"/meister/kva/{kva.id}").text
+    assert "Überarbeiten" not in seite
+    assert "Bis der Kunde antwortet, ist der KVA gesperrt" in seite
+    assert client.post(f"/kva/{kva.id}/ueberarbeiten").status_code == 409
 
 
 def test_nach_zustimmung_nicht_mehr_ueberarbeitbar(client, session):
@@ -64,7 +66,7 @@ def test_nach_zustimmung_nicht_mehr_ueberarbeitbar(client, session):
 
 
 def test_nur_einmal_ueberarbeiten_pro_version(client, session):
-    kva = freigegebener_kva(client, session)
+    kva = abgelehnter_kva(client, client, session)
     client.post(f"/kva/{kva.id}/ueberarbeiten")
     assert client.post(f"/kva/{kva.id}/ueberarbeiten").status_code == 409
 
@@ -122,3 +124,29 @@ def test_ohne_smtp_keine_email_aber_kein_fehler(client, session):
     kva = freigegebener_kva(client, session)
     antwort = client.post(f"/k/{kva.kunden_token}/annehmen")
     assert antwort.status_code == 200
+
+
+def test_texte_passen_zum_schritt(client, session):
+    """Jeder Schritt sagt klar, was los ist - keine widerspruechlichen Hinweise."""
+    from app.ki import hole_ki
+    from app.main import app
+    from tests.test_kva import lege_auftrag_an
+    from tests.test_oberflaeche import fake_ki_ohne_ki
+
+    auftrag, _ = lege_auftrag_an(session)
+    app.dependency_overrides[hole_ki] = lambda: fake_ki_ohne_ki
+    entwurf = client.post(f"/meister/auftraege/{auftrag.id}/kva", data={"befund": "x"})
+    kva_id = str(entwurf.url).rstrip("/").split("/")[-1]
+    assert "Entwurf" in entwurf.text and "An Kunden senden" in entwurf.text
+    assert "KI war nicht erreichbar" in entwurf.text
+
+    gesendet = client.post(f"/meister/kva/{kva_id}/freigeben")
+    assert "wartet auf Antwort" in gesendet.text
+    assert "KI war nicht erreichbar" not in gesendet.text   # nur im Entwurf wichtig
+    assert "Überarbeiten" not in gesendet.text
+    assert session.get(Auftrag, auftrag.id).status == Auftragsstatus.GESENDET
+
+    # Auftragsseite: kein zweiter "KVA erstellen"-Knopf mehr, nur aufklappbar
+    seite = client.get(f"/meister/auftraege/{auftrag.id}").text
+    assert ">KVA erstellen<" not in seite
+    assert "Weiteren KVA erstellen" in seite

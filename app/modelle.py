@@ -80,7 +80,8 @@ class Auftragsstatus(str, Enum):
     """Die Stationen, die ein Auftrag durchlaeuft."""
 
     OFFEN = "offen"                  # Auto ist da, noch kein Befund
-    KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist fertig
+    KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist in Arbeit (Entwurf)
+    GESENDET = "gesendet"            # KVA ist beim Kunden, wartet auf Antwort
     FREIGEGEBEN = "freigegeben"      # Kunde hat zugestimmt
     ABGELEHNT = "abgelehnt"          # Kunde hat den KVA abgelehnt
     ERLEDIGT = "erledigt"            # Arbeit ist gemacht
@@ -96,6 +97,8 @@ class Auftrag(SQLModel, table=True):
     befund: str = ""  # Text vom Mechaniker (spaeter per Handy-Diktat)
     status: Auftragsstatus = Auftragsstatus.OFFEN
     erstellt_am: datetime = Field(default_factory=jetzt)
+    # Wer kuemmert sich um den Auftrag? (z. B. Tom Motorraeder, Hans Autos)
+    zustaendig_id: Optional[int] = Field(default=None, foreign_key="nutzer.id", index=True)
 
 
 class Positionsart(str, Enum):
@@ -160,6 +163,12 @@ class Kostenvoranschlag(SQLModel, table=True):
     vorgaenger_id: Optional[int] = Field(default=None, foreign_key="kostenvoranschlag.id")
     # Gesetzt, wenn es eine neuere Version gibt -> der alte Kundenlink gilt nicht mehr
     ersetzt_durch_id: Optional[int] = None
+
+    # --- Zwei Leute gleichzeitig ---
+    # Zaehlt bei JEDER Aenderung um 1 hoch. Der Browser schickt mit, welchen Stand er kennt.
+    # Passt der nicht mehr, hat jemand anders inzwischen geaendert -> Meldung statt still ueberschreiben.
+    stand: int = 0
+    geaendert_von_id: Optional[int] = Field(default=None, foreign_key="nutzer.id")
 
 
 class KVAPosition(SQLModel, table=True):
@@ -236,3 +245,17 @@ class Sitzung(SQLModel, table=True):
     nutzer_id: int = Field(foreign_key="nutzer.id", index=True)
     gueltig_bis: datetime
     erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+class KVAAnwesenheit(SQLModel, table=True):
+    """Wer hat welchen KVA gerade offen? Der Browser meldet sich alle 30 Sekunden.
+
+    Damit kann die Seite anzeigen: "Tom bearbeitet diesen KVA gerade".
+    """
+
+    __table_args__ = (UniqueConstraint("kva_id", "nutzer_id"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kva_id: int = Field(foreign_key="kostenvoranschlag.id", index=True)
+    nutzer_id: int = Field(foreign_key="nutzer.id")
+    zuletzt: datetime = Field(default_factory=jetzt)

@@ -50,7 +50,8 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    python -m app.beispieldaten
    ```
-   Am Ende steht der Test-Login: `meister@musterwerkstatt.de` / `werkstatt123`.
+   Am Ende stehen zwei Test-Logins (Passwort jeweils `werkstatt123`):
+   Hans `meister@musterwerkstatt.de` und Tom `tom@musterwerkstatt.de`.
 5. **App starten:**
    ```
    python -m uvicorn app.main:app --reload
@@ -64,7 +65,7 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    pytest
    ```
-   Am Ende sollte `59 passed` stehen.
+   Am Ende sollte `69 passed` stehen.
 
 ## Wissenswert
 

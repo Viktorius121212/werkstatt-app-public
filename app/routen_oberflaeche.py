@@ -15,11 +15,15 @@ Seiten:
 Nur mit Login (Baustein 6). Jeder sieht nur die Daten SEINER Werkstatt.
 """
 
+from typing import Optional
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
+from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, anzeigename,
+                           nutzer_der_werkstatt)
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
 from app.ki import hole_ki
@@ -27,10 +31,11 @@ from app.kundenlink import jetzt, kundenlink, nachricht_an_kunden, whatsapp_link
 from app.kva import positionen_holen, summen_berechnen
 from app.vorlagen import STATUS_TEXT, templates
 from app.modelle import (Auftrag, Fahrzeug, Kostenvoranschlag, KundenEntscheidung,
-                         KVAStatus, Kunde, Rechnung, Werkstatt)
+                         KVAStatus, Kunde, Nutzer, Rechnung, Werkstatt)
 from app.rechnung import heute
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
-                            kva_freigeben, kva_ueberarbeiten_schalter)
+                            andere_bearbeiter, anwesenheit_melden, kva_freigeben,
+                            kva_ueberarbeiten_schalter)
 from app.routen_kunde import entscheidung_speichern
 
 # Alle Seiten hier nur mit Login (Baustein 6)
@@ -48,11 +53,15 @@ def hole_auftrag_oder_404(session: Session, auftrag_id: int, werkstatt: Werkstat
 # --- Seite 1: Auftragsliste -------------------------------------------------
 
 @router.get("")
-def auftragsliste(request: Request, session: Session = Depends(hole_session),
-                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    auftraege = session.exec(
-        select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id).order_by(Auftrag.id.desc())
-    ).all()
+def auftragsliste(request: Request, nur: str = "alle", session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                  nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Alle Auftraege der Werkstatt. Mit ?nur=meine nur die, fuer die ich zustaendig bin."""
+    abfrage = select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id)
+    if nur == "meine":
+        abfrage = abfrage.where(Auftrag.zustaendig_id == nutzer.id)
+    auftraege = session.exec(abfrage.order_by(Auftrag.id.desc())).all()
+    namen = {n.id: anzeigename(n) for n in nutzer_der_werkstatt(session, werkstatt.id)}
 
     # Auftraege, bei denen eine Kundenantwort noch nicht angeschaut wurde
     mit_neuer_antwort = set(session.exec(
@@ -71,9 +80,11 @@ def auftragsliste(request: Request, session: Session = Depends(hole_session),
             "kunde": kunde,
             "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
             "neue_antwort": auftrag.id in mit_neuer_antwort,
+            "zustaendig": namen.get(auftrag.zustaendig_id, ""),
         })
 
-    return templates.TemplateResponse(request, "auftragsliste.html", {"zeilen": zeilen})
+    return templates.TemplateResponse(request, "auftragsliste.html",
+                                      {"zeilen": zeilen, "nur": nur})
 
 
 # --- Seite 2: Ein Auftrag ---------------------------------------------------
@@ -94,6 +105,7 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
         "gespeichert": gespeichert,
+        "alle_nutzer": nutzer_der_werkstatt(session, werkstatt.id),
         "rechnungen": session.exec(select(Rechnung).where(Rechnung.auftrag_id == auftrag.id)).all(),
         "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
     })
@@ -119,7 +131,8 @@ def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
 @router.get("/kva/{kva_id}")
 def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "",
               session: Session = Depends(hole_session),
-              werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+              werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+              nutzer: Nutzer = Depends(aktueller_nutzer)):
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     # Meister schaut die Kundenantwort jetzt an -> nicht mehr "neu"
     if kva.antwort_ungelesen:
@@ -130,6 +143,11 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
     auftrag = session.get(Auftrag, kva.auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
+    # Wer hat den KVA gerade noch offen? (Hinweis "Tom bearbeitet gerade")
+    andere = []
+    if kva.status == KVAStatus.ENTWURF:
+        anwesenheit_melden(session, kva, nutzer)
+        andere = andere_bearbeiter(session, kva, nutzer)
     # Vorige Version (mit der Nachricht des Kunden, warum er abgelehnt hat)
     vorgaenger = session.get(Kostenvoranschlag, kva.vorgaenger_id) if kva.vorgaenger_id else None
     positionen = positionen_holen(session, kva.id)
@@ -152,8 +170,7 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),
         "vorgaenger": vorgaenger,
-        "darf_ueberarbeiten": (kva.status == KVAStatus.FREIGEGEBEN and kva.ersetzt_durch_id is None
-                               and kva.kunde_entscheidung != KundenEntscheidung.ANGENOMMEN),
+        "andere": andere,
     })
 
 
@@ -165,9 +182,17 @@ def kva_ueberarbeiten_formular(kva_id: int, session: Session = Depends(hole_sess
 
 
 @router.post("/kva/{kva_id}/freigeben")
-def kva_freigeben_formular(kva_id: int, session: Session = Depends(hole_session),
-                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    kva_freigeben(kva_id, session, werkstatt)  # Schalter aus Baustein 2
+def kva_freigeben_formular(kva_id: int, stand: Optional[int] = Form(None),
+                           session: Session = Depends(hole_session),
+                           werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                           nutzer: Nutzer = Depends(aktueller_nutzer)):
+    try:
+        kva_freigeben(kva_id, stand, session, werkstatt, nutzer)  # Schalter aus Baustein 2
+    except HTTPException as fehler:
+        if fehler.status_code != 409:
+            raise
+        return RedirectResponse(f"/meister/kva/{kva_id}?fehler={quote(fehler.detail)}",
+                                status_code=303)
     return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
 
 
