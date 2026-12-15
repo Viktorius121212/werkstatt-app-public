@@ -25,7 +25,7 @@ def test_auftrag_startet_als_offen(session):
     session.add(kunde)
     session.commit()
     auto = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
-                    kennzeichen="HB-XY 1", marke="BMW", modell="R 1250 GS")
+                    kennzeichen="HB-XY 1", marke="BMW", modell="R 1250 GS", km_stand=0)
     session.add(auto)
     session.commit()
 
@@ -46,3 +46,19 @@ def test_daten_der_werkstaetten_bleiben_getrennt(session):
 
     nur_a = session.exec(select(Preisposition).where(Preisposition.werkstatt_id == a.id)).all()
     assert [p.bezeichnung for p in nur_a] == ["Oelfilter"]
+
+
+
+
+def test_fahrzeug_hat_kilometerstand(session):
+    werkstatt = lege_werkstatt_an(session)
+    kunde = Kunde(werkstatt_id=werkstatt.id, name="Erika")
+    session.add(kunde)
+    session.commit()
+    auto = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
+                    kennzeichen="HB-XY 1", marke="BMW", modell="R 1250 GS", km_stand=85000)
+    session.add(auto)
+    session.commit()
+
+
+    assert auto.km_stand == 85000

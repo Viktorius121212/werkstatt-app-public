@@ -54,6 +54,7 @@ class Fahrzeug(SQLModel, table=True):
     marke: str
     modell: str
     fin: Optional[str] = None  # Fahrgestellnummer, nicht immer bekannt
+    km_stand: Optional[int] = None # Kilometerstand des Fahrzeugs
 
 
 class Auftragsstatus(str, Enum):
