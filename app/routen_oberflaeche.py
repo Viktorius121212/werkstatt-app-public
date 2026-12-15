@@ -30,7 +30,7 @@ from app.modelle import (Auftrag, Fahrzeug, Kostenvoranschlag, KundenEntscheidun
                          KVAStatus, Kunde, Rechnung, Werkstatt)
 from app.rechnung import heute
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
-                            kva_freigeben)
+                            kva_freigeben, kva_ueberarbeiten_schalter)
 from app.routen_kunde import entscheidung_speichern
 
 # Alle Seiten hier nur mit Login (Baustein 6)
@@ -54,6 +54,13 @@ def auftragsliste(request: Request, session: Session = Depends(hole_session),
         select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id).order_by(Auftrag.id.desc())
     ).all()
 
+    # Auftraege, bei denen eine Kundenantwort noch nicht angeschaut wurde
+    mit_neuer_antwort = set(session.exec(
+        select(Kostenvoranschlag.auftrag_id).where(
+            Kostenvoranschlag.werkstatt_id == werkstatt.id,
+            Kostenvoranschlag.antwort_ungelesen == True)  # noqa: E712
+    ).all())
+
     zeilen = []
     for auftrag in auftraege:
         fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
@@ -63,6 +70,7 @@ def auftragsliste(request: Request, session: Session = Depends(hole_session),
             "fahrzeug": fahrzeug,
             "kunde": kunde,
             "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
+            "neue_antwort": auftrag.id in mit_neuer_antwort,
         })
 
     return templates.TemplateResponse(request, "auftragsliste.html", {"zeilen": zeilen})
@@ -113,10 +121,17 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
               session: Session = Depends(hole_session),
               werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    # Meister schaut die Kundenantwort jetzt an -> nicht mehr "neu"
+    if kva.antwort_ungelesen:
+        kva.antwort_ungelesen = False
+        session.add(kva)
+        session.commit()
+        session.refresh(kva)
     auftrag = session.get(Auftrag, kva.auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
-    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+    # Vorige Version (mit der Nachricht des Kunden, warum er abgelehnt hat)
+    vorgaenger = session.get(Kostenvoranschlag, kva.vorgaenger_id) if kva.vorgaenger_id else None
     positionen = positionen_holen(session, kva.id)
     summen = summen_berechnen(positionen, kva.mwst_prozent)
 
@@ -136,7 +151,17 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
         "meldung": meldung, "fehler": fehler,
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),
+        "vorgaenger": vorgaenger,
+        "darf_ueberarbeiten": (kva.status == KVAStatus.FREIGEGEBEN and kva.ersetzt_durch_id is None
+                               and kva.kunde_entscheidung != KundenEntscheidung.ANGENOMMEN),
     })
+
+
+@router.post("/kva/{kva_id}/ueberarbeiten")
+def kva_ueberarbeiten_formular(kva_id: int, session: Session = Depends(hole_session),
+                               werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    neu = kva_ueberarbeiten_schalter(kva_id, session, werkstatt)  # Schalter aus routen_kva.py
+    return RedirectResponse(f"/meister/kva/{neu['id']}", status_code=303)
 
 
 @router.post("/kva/{kva_id}/freigeben")
@@ -152,8 +177,8 @@ def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Schickt dem Kunden den Link per E-Mail (nur wenn SMTP eingerichtet ist)."""
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
-    if not kva.kunden_token:
-        raise HTTPException(409, "Erst freigeben, dann senden")
+    if not kva.kunden_token or kva.ersetzt_durch_id:
+        raise HTTPException(409, "Erst freigeben, dann senden (und nur die neueste Version)")
     auftrag = session.get(Auftrag, kva.auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)

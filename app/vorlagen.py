@@ -7,12 +7,32 @@ Liegt in einer eigenen Datei, weil Meister-Seiten UND Kundenseite sie brauchen.
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
+from sqlmodel import select
 
 from app.kundenlink import ortszeit
 from app.kva import zeilensumme_cent
 
+def neue_antworten(request) -> dict:
+    """Gibt jeder Meister-Seite die Zahl der ungelesenen Kundenantworten mit.
+
+    So kann oben im Menue "1 neue Kundenantwort" stehen. Die Werkstatt hat
+    anmeldung.py vorher in request.state abgelegt (auf der Kundenseite nicht).
+    """
+    werkstatt_id = getattr(request.state, "werkstatt_id", None)
+    if werkstatt_id is None:
+        return {"neue_antworten": 0}
+    from app.modelle import Kostenvoranschlag  # hier, damit es keinen Import-Kreis gibt
+
+    anzahl = len(request.state.db.exec(
+        select(Kostenvoranschlag.id).where(Kostenvoranschlag.werkstatt_id == werkstatt_id,
+                                           Kostenvoranschlag.antwort_ungelesen == True)  # noqa: E712
+    ).all())
+    return {"neue_antworten": anzahl}
+
+
 # Ordner mit den Schablonen (app/templates)
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates",
+                            context_processors=[neue_antworten])
 
 
 def euro_ohne_zeichen(cent: int) -> str:

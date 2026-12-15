@@ -19,7 +19,7 @@
     {% block kopfzeile %}
       <a href="/meister" class="logo">🔧 Werkstatt-App</a>
       <nav>
-        <a href="/meister">Aufträge</a>
+        <a href="/meister">Aufträge{% if neue_antworten %} <span class="zaehler">{{ neue_antworten }}</span>{% endif %}</a>
         <a href="/meister/auftraege/neu">+ Neu</a>
         <a href="/meister/preisliste">Preisliste</a>
         <a href="/meister/rechnungen">Rechnungen</a>
@@ -29,6 +29,9 @@
     {% endblock %}
   </header>
   <main>
+    {% if neue_antworten %}
+      <a class="hinweis neu" href="/meister">🔔 {{ neue_antworten }} neue Kundenantwort{{ "en" if neue_antworten > 1 }} – in der Auftragsliste markiert</a>
+    {% endif %}
     {% block inhalt %}{% endblock %}
   </main>
 </body>

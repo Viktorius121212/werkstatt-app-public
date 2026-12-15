@@ -12,7 +12,8 @@ from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
 from app.datenbank import hole_session
-from app.kundenlink import jetzt
+from app.email_versand import email_aktiv, email_senden
+from app.kundenlink import basis_url, jetzt
 from app.kva import positionen_holen, summen_berechnen
 from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug, Kostenvoranschlag,
                          KundenEntscheidung, KVAStatus, Werkstatt)
@@ -40,12 +41,16 @@ def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
     Wird auch vom Meister benutzt, wenn der Kunde am Telefon zusagt.
     Eine Entscheidung kann nicht nachtraeglich geaendert werden.
     """
+    if kva.ersetzt_durch_id is not None:
+        raise HTTPException(409, "Dieser Kostenvoranschlag wurde durch eine neue Version ersetzt.")
     if kva.kunde_entscheidung is not None:
         raise HTTPException(409, "Der Kunde hat schon entschieden.")
     kva.kunde_entscheidung = entscheidung
     kva.kunde_entschieden_am = jetzt()
     kva.kunde_nachricht = (nachricht or "").strip() or None
     kva.telefonisch = telefonisch
+    # Meister soll die Antwort bemerken (Zaehler oben im Menue). Telefonisch weiss er es ja schon.
+    kva.antwort_ungelesen = not telefonisch
 
     auftrag = session.get(Auftrag, kva.auftrag_id)
     if entscheidung == KundenEntscheidung.ANGENOMMEN:
@@ -55,6 +60,31 @@ def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
     session.add(kva)
     session.add(auftrag)
     session.commit()
+
+
+def werkstatt_benachrichtigen(request: Request, session: Session,
+                              kva: Kostenvoranschlag) -> None:
+    """Schickt der Werkstatt eine kurze E-Mail, dass der Kunde geantwortet hat.
+
+    Nur wenn E-Mail eingerichtet ist. Klappt es nicht, ist das nicht schlimm:
+    der Hinweis in der App kommt trotzdem.
+    """
+    if not email_aktiv():
+        return
+    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    angenommen = kva.kunde_entscheidung == KundenEntscheidung.ANGENOMMEN
+    wort = "FREIGEGEBEN" if angenommen else "ABGELEHNT"
+    text = f"Der Kunde hat den Kostenvoranschlag für {fahrzeug.kennzeichen} {wort}.\n"
+    if kva.kunde_nachricht:
+        text += f"\nNachricht vom Kunden:\n{kva.kunde_nachricht}\n"
+    text += f"\nZum KVA: {basis_url(request)}/meister/kva/{kva.id}\n"
+    try:
+        email_senden(werkstatt.email, f"KVA {fahrzeug.kennzeichen}: {wort.lower()}", text,
+                     "Werkstatt-App", werkstatt.email)
+    except Exception as fehler:
+        print(f"Benachrichtigung an die Werkstatt fehlgeschlagen: {fehler}")
 
 
 @router.get("/{token}")
@@ -69,6 +99,7 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
         "positionen": positionen,
         "summen": summen_berechnen(positionen, kva.mwst_prozent),
         "token": token,
+        "ersetzt": kva.ersetzt_durch_id is not None,
     })
     # Der Link soll nicht ueber "Referer" an andere Seiten weitergegeben werden
     antwort.headers["Referrer-Policy"] = "no-referrer"
@@ -76,15 +107,17 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
 
 
 @router.post("/{token}/annehmen")
-def kunde_nimmt_an(token: str, session: Session = Depends(hole_session)):
+def kunde_nimmt_an(token: str, request: Request, session: Session = Depends(hole_session)):
     kva = hole_kva_per_token(session, token)
     entscheidung_speichern(session, kva, KundenEntscheidung.ANGENOMMEN)
+    werkstatt_benachrichtigen(request, session, kva)
     return RedirectResponse(f"/k/{token}", status_code=303)
 
 
 @router.post("/{token}/ablehnen")
-def kunde_lehnt_ab(token: str, nachricht: str = Form(""),
+def kunde_lehnt_ab(token: str, request: Request, nachricht: str = Form(""),
                    session: Session = Depends(hole_session)):
     kva = hole_kva_per_token(session, token)
     entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht)
+    werkstatt_benachrichtigen(request, session, kva)
     return RedirectResponse(f"/k/{token}", status_code=303)

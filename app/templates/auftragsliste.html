@@ -11,7 +11,8 @@
 
 <!-- Jeder Auftrag ist eine anklickbare Karte -->
 {% for z in zeilen %}
-  <a class="karte" href="/meister/auftraege/{{ z.auftrag.id }}">
+  <a class="karte{% if z.neue_antwort %} neu{% endif %}" href="/meister/auftraege/{{ z.auftrag.id }}">
+    {% if z.neue_antwort %}<span class="status status-neu">🔔 Neue Kundenantwort</span><br>{% endif %}
     <strong>{{ z.fahrzeug.kennzeichen }}</strong>
     – {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}
     <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
