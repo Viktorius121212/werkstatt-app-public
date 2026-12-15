@@ -45,6 +45,15 @@
 {% if kva.ersetzt_durch_id %}
   {# schon oben erklaert: ersetzt durch neue Version #}
 {% elif not gesperrt %}
+  {# Wird vom JavaScript alle 30 Sekunden aktualisiert #}
+  <div id="andere-bearbeiter" class="hinweis warnung" {% if not andere %}hidden{% endif %}>
+    👀 <b><span id="andere-namen">{{ andere | join(", ") }}</span></b> hat diesen KVA gerade auch offen.
+    Sprecht euch kurz ab, wer ihn bearbeitet.
+  </div>
+  <div id="veraltet" class="hinweis fehler" hidden>
+    <span id="veraltet-text"></span>
+    <button type="button" onclick="location.reload()">Seite neu laden</button>
+  </div>
   <div class="hinweis info">📝 <b>Entwurf</b> – der Kunde sieht ihn noch nicht. Zeilen prüfen und ändern,
     dann unten auf „An Kunden senden“ klicken.</div>
 
@@ -124,7 +133,7 @@
   Welche KVA-Nummer, welcher MwSt.-Satz, welcher Stundensatz.
 -->
 <table id="kva-tabelle" data-kva-id="{{ kva.id }}" data-mwst="{{ kva.mwst_prozent }}"
-       data-stundensatz="{{ werkstatt.stundensatz_cent }}">
+       data-stundensatz="{{ werkstatt.stundensatz_cent }}" data-stand="{{ kva.stand }}">
   <thead>
     <tr>
       <th>Bezeichnung</th><th>Menge</th><th>Einheit</th><th>Einzelpreis €</th><th>Summe</th><th></th>
@@ -163,6 +172,8 @@
 
 {% if not gesperrt %}
   <form id="freigeben-formular" method="post" action="/meister/kva/{{ kva.id }}/freigeben">
+    {# Stand mitschicken: hat inzwischen jemand anders geaendert, wird NICHT gesendet #}
+    <input type="hidden" name="stand" id="stand-feld" value="{{ kva.stand }}">
     <button type="submit" class="gross">📨 An Kunden senden</button>
   </form>
   <script src="/static/kva.js"></script>

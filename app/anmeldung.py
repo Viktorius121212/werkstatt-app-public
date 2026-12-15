@@ -119,3 +119,17 @@ def abmelden(request: Request, session: Session = Depends(hole_session)):
     antwort = RedirectResponse("/login", status_code=303)
     antwort.delete_cookie(COOKIE_NAME)
     return antwort
+
+
+def anzeigename(nutzer: Optional[Nutzer]) -> str:
+    """Name fuer die Anzeige: 'Tom' oder, wenn kein Name eingetragen ist, die E-Mail."""
+    if nutzer is None:
+        return ""
+    return nutzer.name or nutzer.email
+
+
+def nutzer_der_werkstatt(session: Session, werkstatt_id: int) -> list[Nutzer]:
+    return list(session.exec(
+        select(Nutzer).where(Nutzer.werkstatt_id == werkstatt_id, Nutzer.aktiv == True)  # noqa: E712
+        .order_by(Nutzer.name, Nutzer.email)
+    ).all())

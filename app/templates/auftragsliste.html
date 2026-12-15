@@ -3,9 +3,16 @@
 
 {% block inhalt %}
 <h1>Aufträge</h1>
-<p><a class="knopf" href="/meister/auftraege/neu">+ Neuer Auftrag</a></p>
+<p>
+  <a class="knopf" href="/meister/auftraege/neu">+ Neuer Auftrag</a>
+  {# Umschalter: alle Auftraege oder nur meine #}
+  <a class="knopf{% if nur != 'meine' %} aktiv{% endif %}" href="/meister?nur=alle">Alle</a>
+  <a class="knopf{% if nur == 'meine' %} aktiv{% endif %}" href="/meister?nur=meine">Meine Aufträge</a>
+</p>
 
-{% if not zeilen %}
+{% if not zeilen and nur == "meine" %}
+  <p>Du bist gerade für keinen Auftrag zuständig.</p>
+{% elif not zeilen %}
   <p>Noch keine Aufträge. Testdaten anlegen mit <code>python -m app.beispieldaten</code></p>
 {% endif %}
 
@@ -17,7 +24,7 @@
     – {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}
     <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
     <br>
-    <small>Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}</small>
+    <small>Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}{% if z.zustaendig %} · 👤 {{ z.zustaendig }}{% endif %}</small>
   </a>
 {% endfor %}
 {% endblock %}

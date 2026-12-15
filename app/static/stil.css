@@ -88,3 +88,4 @@ td.zeilensumme { white-space: nowrap; text-align: right; }
 .status-neu { background: #e74c3c; color: white; }
 .hinweis.info { background: #e3edfb; border: 1px solid #8fb1e3; }
 .pdf-vorschau { width: 100%; height: 80vh; border: 1px solid #ccc; border-radius: 8px; background: white; }
+a.knopf.aktiv { background: #1f3a5f; color: white; }

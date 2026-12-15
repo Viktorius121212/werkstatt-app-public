@@ -7,6 +7,12 @@
 <p class="klein">Ist das Kennzeichen schon bekannt, werden Fahrzeug und Kunde von damals übernommen.</p>
 <form method="post" action="/meister/auftraege/neu" class="karte">
   {% with fahrzeug=none, kunde=none %}{% include "_kunde_fahrzeug_felder.html" %}{% endwith %}
+  <h3>Zuständig</h3>
+  <select name="zustaendig_id">
+    {% for n in alle_nutzer %}
+      <option value="{{ n.id }}" {% if n.id == ich.id %}selected{% endif %}>{{ n.name or n.email }}</option>
+    {% endfor %}
+  </select>
   <h3>Befund (kann auch später kommen)</h3>
   <textarea name="befund" rows="4" placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …"></textarea>
   <button type="submit" class="gross">Auftrag anlegen</button>

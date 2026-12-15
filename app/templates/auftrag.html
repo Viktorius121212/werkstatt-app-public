@@ -10,6 +10,16 @@
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
   <b>Kunde:</b> {{ kunde.name }}{% if kunde.telefon %} · {{ kunde.telefon }}{% endif %}<br>
+  <form method="post" action="/meister/auftraege/{{ auftrag.id }}/zustaendig" class="zeile">
+    <b>Zuständig:</b>
+    <select name="zustaendig_id" onchange="this.form.submit()">
+      <option value="">– niemand –</option>
+      {% for n in alle_nutzer %}
+        <option value="{{ n.id }}" {% if n.id == auftrag.zustaendig_id %}selected{% endif %}>{{ n.name or n.email }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit">Speichern</button></noscript>
+  </form>
   <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
   <details>
     <summary>Kunde und Fahrzeug bearbeiten</summary>
