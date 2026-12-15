@@ -1,0 +1,8 @@
+# Caddy = der Pfoertner vorne am Server.
+# Er holt automatisch ein HTTPS-Zertifikat (Let's Encrypt) fuer die Domain
+# und reicht alle Anfragen an die App weiter.
+# {$DOMAIN} wird aus der Datei .env genommen (z. B. app.zorion.tech).
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:8000
+}

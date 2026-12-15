@@ -1,0 +1,39 @@
+{% extends "basis.html" %}
+{% block titel %}Einstellungen{% endblock %}
+
+{% block inhalt %}
+<h1>Einstellungen der Werkstatt</h1>
+{% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
+<p class="klein">Diese Angaben stehen auf der Rechnung und auf der Kundenseite. Mit * markiert = Pflicht für Rechnungen.</p>
+
+<form method="post" action="/meister/einstellungen" class="karte">
+  <h3>Werkstatt</h3>
+  <div class="raster">
+    <label>Name der Werkstatt *<input name="name" value="{{ werkstatt.name }}" required></label>
+    <label>Inhaber (z. B. „Inh. Hans Meier“)<input name="inhaber" value="{{ werkstatt.inhaber or '' }}"></label>
+    <label>Straße und Nr. *<input name="strasse" value="{{ werkstatt.strasse or '' }}"></label>
+    <label>PLZ *<input name="plz" value="{{ werkstatt.plz or '' }}" inputmode="numeric"></label>
+    <label>Ort *<input name="ort" value="{{ werkstatt.ort or '' }}"></label>
+    <label>Telefon<input name="telefon" value="{{ werkstatt.telefon or '' }}" type="tel"></label>
+    <label>E-Mail * (Antworten von Kunden landen hier)<input name="email" type="email" value="{{ werkstatt.email }}" required></label>
+  </div>
+  <h3>Steuer (eins von beiden ist Pflicht)</h3>
+  <div class="raster">
+    <label>Steuernummer<input name="steuernummer" value="{{ werkstatt.steuernummer or '' }}"></label>
+    <label>USt-IdNr.<input name="ust_id" value="{{ werkstatt.ust_id or '' }}" placeholder="DE123456789"></label>
+  </div>
+  <h3>Bank (steht auf der Rechnung)</h3>
+  <div class="raster">
+    <label>IBAN<input name="iban" value="{{ werkstatt.iban or '' }}"></label>
+    <label>BIC<input name="bic" value="{{ werkstatt.bic or '' }}"></label>
+    <label>Bank<input name="bank" value="{{ werkstatt.bank or '' }}"></label>
+  </div>
+  <h3>Preise und Zahlung</h3>
+  <div class="raster">
+    <label>Stundensatz € netto<input name="stundensatz" value="{{ werkstatt.stundensatz_cent | euro_ohne_zeichen }}" inputmode="decimal" required></label>
+    <label>Zahlungsziel in Tagen<input name="zahlungsziel_tage" type="number" min="0" value="{{ werkstatt.zahlungsziel_tage }}"></label>
+  </div>
+  <p class="klein">Nächste Rechnungsnummer: RE-{{ "%05d" | format(werkstatt.naechste_rechnungsnummer) }} (zählt automatisch hoch, nicht änderbar)</p>
+  <button type="submit" class="gross">Speichern</button>
+</form>
+{% endblock %}

@@ -3,7 +3,7 @@ Verbindung zur Datenbank.
 
 Zum Testen nehmen wir SQLite: Die ganze Datenbank ist EINE Datei
 (werkstatt.db) im Projektordner. Kein Server, nichts zu installieren.
-Spaeter auf dem Server tauschen wir nur DATENBANK_URL gegen PostgreSQL aus.
+Auf dem Server setzen wir DATENBANK_URL auf PostgreSQL (siehe docker-compose.yml).
 """
 
 import os
@@ -12,11 +12,21 @@ from sqlmodel import Session, SQLModel, create_engine
 
 # Adresse der Datenbank. Kann ueber eine Umgebungsvariable geaendert werden,
 # sonst wird die Datei "werkstatt.db" benutzt.
+# Auf dem Server z. B.: postgresql+psycopg://werkstatt:PASSWORT@db:5432/werkstatt
 DATENBANK_URL = os.getenv("DATENBANK_URL", "sqlite:///werkstatt.db")
+# Manche Anbieter schreiben "postgres://" - SQLAlchemy braucht den langen Namen
+if DATENBANK_URL.startswith("postgres://"):
+    DATENBANK_URL = DATENBANK_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATENBANK_URL.startswith("postgresql://"):
+    DATENBANK_URL = DATENBANK_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 
 # Die "engine" ist die Leitung zur Datenbank.
-# check_same_thread=False braucht SQLite, weil FastAPI mehrere Threads nutzt.
-engine = create_engine(DATENBANK_URL, connect_args={"check_same_thread": False})
+if DATENBANK_URL.startswith("sqlite"):
+    # check_same_thread=False braucht SQLite, weil FastAPI mehrere Threads nutzt.
+    engine = create_engine(DATENBANK_URL, connect_args={"check_same_thread": False})
+else:
+    # pool_pre_ping: prueft vor jeder Benutzung, ob die Leitung noch steht
+    engine = create_engine(DATENBANK_URL, pool_pre_ping=True)
 
 
 def tabellen_anlegen() -> None:

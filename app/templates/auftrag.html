@@ -5,17 +5,36 @@
 <p><a href="/meister">← alle Aufträge</a></p>
 <h1>{{ fahrzeug.kennzeichen }} <span class="status status-{{ auftrag.status.value }}">{{ status_text }}</span></h1>
 
+{% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
+
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
-  <b>Kunde:</b> {{ kunde.name }}<br>
+  <b>Kunde:</b> {{ kunde.name }}{% if kunde.telefon %} · {{ kunde.telefon }}{% endif %}<br>
   <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
+  <details>
+    <summary>Kunde und Fahrzeug bearbeiten</summary>
+    <form method="post" action="/meister/auftraege/{{ auftrag.id }}/daten">
+      {% include "_kunde_fahrzeug_felder.html" %}
+      <button type="submit" class="gross">Speichern</button>
+    </form>
+  </details>
 </div>
+
+{% if rechnungen %}
+  <h2>Rechnungen</h2>
+  {% for r in rechnungen %}
+    <a class="karte" href="/meister/rechnungen/{{ r.id }}.pdf">📄 {{ r.rechnungsnummer }} · {{ r.brutto_cent | euro }}</a>
+  {% endfor %}
+{% endif %}
 
 {% if kvas %}
   <h2>Kostenvoranschläge</h2>
   {% for k in kvas %}
     <a class="karte" href="/meister/kva/{{ k.id }}">
-      KVA {{ k.id }} – {{ "Freigegeben" if k.status.value == "freigegeben" else "Entwurf" }}
+      KVA {{ k.id }} –
+      {% if k.kunde_entscheidung %}vom Kunden {{ k.kunde_entscheidung.value }}
+      {% elif k.status.value == "freigegeben" %}Freigegeben, wartet auf Kunden
+      {% else %}Entwurf{% endif %}
     </a>
   {% endfor %}
 {% endif %}

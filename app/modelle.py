@@ -12,10 +12,11 @@ Geld speichern wir in CENT als ganze Zahl (int), z. B. 12,50 EUR = 1250.
 Grund: Kommazahlen (float) haben winzige Rundungsfehler, ganze Zahlen nicht.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional
 
+from sqlalchemy import Column, LargeBinary, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -33,6 +34,21 @@ class Werkstatt(SQLModel, table=True):
     stundensatz_cent: int = 9500  # Arbeitsstunde netto, Standard 95,00 EUR
     erstellt_am: datetime = Field(default_factory=jetzt)
 
+    # --- Baustein 5: Stammdaten fuer die Rechnung (Pflichtangaben § 14 UStG) ---
+    inhaber: Optional[str] = None       # z. B. "Inh. Hans Meier"
+    strasse: Optional[str] = None
+    plz: Optional[str] = None
+    ort: Optional[str] = None
+    telefon: Optional[str] = None
+    steuernummer: Optional[str] = None  # vom Finanzamt ...
+    ust_id: Optional[str] = None        # ... oder USt-IdNr. (eins von beiden ist Pflicht)
+    iban: Optional[str] = None
+    bic: Optional[str] = None
+    bank: Optional[str] = None
+    zahlungsziel_tage: int = 14
+    # Die Nummer, die die NAECHSTE Rechnung bekommt (lueckenlos hochzaehlen)
+    naechste_rechnungsnummer: int = 1
+
 
 class Kunde(SQLModel, table=True):
     """Ein Kunde der Werkstatt (Autobesitzer)."""
@@ -42,6 +58,9 @@ class Kunde(SQLModel, table=True):
     name: str
     email: Optional[str] = None
     telefon: Optional[str] = None
+    strasse: Optional[str] = None  # Adresse brauchen wir fuer die Rechnung
+    plz: Optional[str] = None
+    ort: Optional[str] = None
 
 
 class Fahrzeug(SQLModel, table=True):
@@ -63,6 +82,7 @@ class Auftragsstatus(str, Enum):
     OFFEN = "offen"                  # Auto ist da, noch kein Befund
     KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist fertig
     FREIGEGEBEN = "freigegeben"      # Kunde hat zugestimmt
+    ABGELEHNT = "abgelehnt"          # Kunde hat den KVA abgelehnt
     ERLEDIGT = "erledigt"            # Arbeit ist gemacht
     ABGERECHNET = "abgerechnet"      # Rechnung ist raus
 
@@ -91,7 +111,9 @@ class Preisposition(SQLModel, table=True):
     bezeichnung: str
     art: Positionsart = Positionsart.TEIL
     preis_cent: int  # netto, pro Einheit
-    einheit: str = "Stueck"  # z. B. "Stueck", "Satz", "Liter"
+    einheit: str = "Stück"  # z. B. "Stück", "Satz", "Liter"
+    # Statt Loeschen auf "inaktiv" setzen: alte KVAs verweisen evtl. noch darauf
+    aktiv: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +123,14 @@ class Preisposition(SQLModel, table=True):
 
 class KVAStatus(str, Enum):
     ENTWURF = "entwurf"          # Meister kann noch alles aendern
-    FREIGEGEBEN = "freigegeben"  # fertig, wird nicht mehr veraendert
+    FREIGEGEBEN = "freigegeben"  # Meister ist fertig, wird nicht mehr veraendert
+
+
+class KundenEntscheidung(str, Enum):
+    """Was der Kunde ueber den Kundenlink geantwortet hat (Baustein 4)."""
+
+    ANGENOMMEN = "angenommen"
+    ABGELEHNT = "abgelehnt"
 
 
 class Kostenvoranschlag(SQLModel, table=True):
@@ -115,6 +144,15 @@ class Kostenvoranschlag(SQLModel, table=True):
     quelle: str = "ki"       # "ki" oder "ohne_ki" (Stichwortsuche als Ersatz)
     erstellt_am: datetime = Field(default_factory=jetzt)
 
+    # --- Baustein 4: Kundenlink ---
+    # Geheimer, zufaelliger Teil des Links (/k/<token>). Wer ihn kennt, sieht den KVA.
+    kunden_token: Optional[str] = Field(default=None, index=True, unique=True)
+    kunde_entscheidung: Optional[KundenEntscheidung] = None  # leer = noch keine Antwort
+    kunde_entschieden_am: Optional[datetime] = None
+    kunde_nachricht: Optional[str] = None  # optionaler Text vom Kunden
+    telefonisch: bool = False  # True = Meister hat die Antwort eingetragen (Telefon)
+    email_gesendet_am: Optional[datetime] = None
+
 
 class KVAPosition(SQLModel, table=True):
     """Eine Zeile im KVA, z. B. '1 Satz Bremsbelaege vorne' oder '1,5 Std Arbeitszeit'."""
@@ -125,6 +163,68 @@ class KVAPosition(SQLModel, table=True):
     art: Positionsart = Positionsart.TEIL
     bezeichnung: str
     menge: float = 1           # Stueckzahl, Liter oder Stunden (bei Arbeit)
-    einheit: str = "Stueck"
+    einheit: str = "Stück"
     einzelpreis_cent: int      # netto, pro Einheit
     preisposition_id: Optional[int] = Field(default=None, foreign_key="preisposition.id")
+
+
+# ---------------------------------------------------------------------------
+# Baustein 5: Rechnung
+# ---------------------------------------------------------------------------
+
+
+class Rechnung(SQLModel, table=True):
+    """Eine fertige Rechnung. Wird NIE mehr geaendert.
+
+    Das PDF wird beim Erstellen einmal gebaut und hier gespeichert.
+    Aendert die Werkstatt spaeter ihre Adresse, bleibt die alte Rechnung,
+    wie sie war (so verlangt es auch das Finanzamt).
+    """
+
+    # Jede Rechnungsnummer gibt es pro Werkstatt nur einmal
+    __table_args__ = (UniqueConstraint("werkstatt_id", "nummer"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    auftrag_id: int = Field(foreign_key="auftrag.id", index=True)
+    kva_id: int = Field(foreign_key="kostenvoranschlag.id", unique=True)  # 1 Rechnung pro KVA
+    nummer: int                     # 1, 2, 3 ... (lueckenlos pro Werkstatt)
+    rechnungsnummer: str            # so steht sie auf dem Papier, z. B. "RE-00001"
+    rechnungsdatum: date
+    leistungsdatum: date            # wann die Arbeit gemacht wurde
+    kunde_name: str                 # zum schnellen Anzeigen in der Liste
+    netto_cent: int
+    mwst_prozent: int
+    mwst_cent: int
+    brutto_cent: int
+    pdf: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+# ---------------------------------------------------------------------------
+# Baustein 6: Login
+# ---------------------------------------------------------------------------
+
+
+class Nutzer(SQLModel, table=True):
+    """Jemand aus einer Werkstatt, der sich anmelden darf (z. B. der Meister)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    email: str = Field(index=True, unique=True)  # damit meldet man sich an
+    name: str = ""
+    # NIE das Passwort selbst speichern, nur einen "Fingerabdruck" (Hash), siehe sicherheit.py
+    passwort_hash: str
+    aktiv: bool = True
+    erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+class Sitzung(SQLModel, table=True):
+    """Ein Anmelde-Ausweis. Der Browser bekommt ein Cookie mit einem zufaelligen Text,
+    wir speichern davon nur den Hash. Abmelden = Sitzung loeschen."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    token_hash: str = Field(index=True, unique=True)
+    nutzer_id: int = Field(foreign_key="nutzer.id", index=True)
+    gueltig_bis: datetime
+    erstellt_am: datetime = Field(default_factory=jetzt)

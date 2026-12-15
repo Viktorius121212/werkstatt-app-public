@@ -1,0 +1,11 @@
+# Diese Dateien kommen NICHT in den Container
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+*.db
+.env
+.idea
+tests

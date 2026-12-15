@@ -11,13 +11,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, SQLModel, select
 
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
 from app.datenbank import hole_session
 from app.ki import hole_ki
+from app.kundenlink import token_erzeugen
 from app.kva import entwurf_aus_vorschlag, positionen_holen, summen_berechnen
 from app.modelle import (Auftrag, Auftragsstatus, Kostenvoranschlag, KVAPosition,
-                         KVAStatus, Positionsart, Preisposition)
+                         KVAStatus, Positionsart, Preisposition, Werkstatt)
 
-router = APIRouter(tags=["Kostenvoranschlag"])
+# Alle Schalter hier brauchen einen Login (Baustein 6)
+router = APIRouter(tags=["Kostenvoranschlag"], dependencies=[Depends(aktueller_nutzer)])
 
 
 # --- Was man an die Schalter schicken darf (Formulare) ---------------------
@@ -30,7 +33,7 @@ class PositionNeu(SQLModel):
     art: Positionsart = Positionsart.TEIL
     bezeichnung: str
     menge: float = 1
-    einheit: str = "Stueck"
+    einheit: str = "Stück"
     einzelpreis_cent: int
 
 
@@ -51,9 +54,10 @@ def kva_anzeigen(session: Session, kva: Kostenvoranschlag) -> dict:
             **summen_berechnen(positionen, kva.mwst_prozent)}
 
 
-def hole_kva_oder_404(session: Session, kva_id: int) -> Kostenvoranschlag:
+def hole_kva_oder_404(session: Session, kva_id: int, werkstatt: Werkstatt) -> Kostenvoranschlag:
+    """KVA holen, aber NUR wenn er zur eigenen Werkstatt gehoert (sonst 404)."""
     kva = session.get(Kostenvoranschlag, kva_id)
-    if kva is None:
+    if kva is None or kva.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "KVA nicht gefunden")
     return kva
 
@@ -68,10 +72,11 @@ def nur_im_entwurf(kva: Kostenvoranschlag) -> None:
 @router.post("/auftraege/{auftrag_id}/kva")
 def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
                             session: Session = Depends(hole_session),
-                            ki=Depends(hole_ki)):
+                            ki=Depends(hole_ki),
+                            werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Befund -> KI-Vorschlag -> KVA-Entwurf mit Preisen aus der Preisliste."""
     auftrag = session.get(Auftrag, auftrag_id)
-    if auftrag is None:
+    if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "Auftrag nicht gefunden")
     if eingabe.befund:
         auftrag.befund = eingabe.befund
@@ -79,7 +84,8 @@ def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
         raise HTTPException(400, "Befund ist leer")
 
     preisliste = session.exec(
-        select(Preisposition).where(Preisposition.werkstatt_id == auftrag.werkstatt_id)
+        select(Preisposition).where(Preisposition.werkstatt_id == auftrag.werkstatt_id,
+                                    Preisposition.aktiv == True)  # noqa: E712 (nur aktive Preise)
     ).all()
     vorschlag, quelle = ki(auftrag.befund, preisliste)
 
@@ -92,14 +98,16 @@ def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
 
 
 @router.get("/kva/{kva_id}")
-def kva_holen(kva_id: int, session: Session = Depends(hole_session)):
-    return kva_anzeigen(session, hole_kva_oder_404(session, kva_id))
+def kva_holen(kva_id: int, session: Session = Depends(hole_session),
+              werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return kva_anzeigen(session, hole_kva_oder_404(session, kva_id, werkstatt))
 
 
 @router.post("/kva/{kva_id}/positionen")
 def position_hinzufuegen(kva_id: int, neu: PositionNeu,
-                         session: Session = Depends(hole_session)):
-    kva = hole_kva_oder_404(session, kva_id)
+                         session: Session = Depends(hole_session),
+                         werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
     session.add(KVAPosition(werkstatt_id=kva.werkstatt_id, kva_id=kva.id, **neu.model_dump()))
     session.commit()
@@ -108,8 +116,9 @@ def position_hinzufuegen(kva_id: int, neu: PositionNeu,
 
 @router.patch("/kva/{kva_id}/positionen/{position_id}")
 def position_aendern(kva_id: int, position_id: int, aenderung: PositionAenderung,
-                     session: Session = Depends(hole_session)):
-    kva = hole_kva_oder_404(session, kva_id)
+                     session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
     position = session.get(KVAPosition, position_id)
     if position is None or position.kva_id != kva.id:
@@ -124,8 +133,9 @@ def position_aendern(kva_id: int, position_id: int, aenderung: PositionAenderung
 
 @router.delete("/kva/{kva_id}/positionen/{position_id}")
 def position_loeschen(kva_id: int, position_id: int,
-                      session: Session = Depends(hole_session)):
-    kva = hole_kva_oder_404(session, kva_id)
+                      session: Session = Depends(hole_session),
+                      werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
     position = session.get(KVAPosition, position_id)
     if position is None or position.kva_id != kva.id:
@@ -136,11 +146,16 @@ def position_loeschen(kva_id: int, position_id: int,
 
 
 @router.post("/kva/{kva_id}/freigeben")
-def kva_freigeben(kva_id: int, session: Session = Depends(hole_session)):
-    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr."""
-    kva = hole_kva_oder_404(session, kva_id)
+def kva_freigeben(kva_id: int, session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr.
+
+    Gleichzeitig bekommt der KVA seinen geheimen Kundenlink (Baustein 4).
+    """
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
     kva.status = KVAStatus.FREIGEGEBEN
+    kva.kunden_token = token_erzeugen()
     session.add(kva)
     session.commit()
     session.refresh(kva)

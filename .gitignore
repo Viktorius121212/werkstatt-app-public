@@ -9,3 +9,5 @@ __pycache__/
 *.db
 # PyCharm-Einstellungen
 .idea/
+# Geheime Einstellungen auf dem Server (Passwoerter!)
+.env

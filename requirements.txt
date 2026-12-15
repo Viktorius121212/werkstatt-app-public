@@ -5,5 +5,7 @@ uvicorn[standard]==0.57.0  # "Motor", der die FastAPI-App startet
 sqlmodel==0.0.50        # Datenbank-Tabellen als normale Python-Klassen
 jinja2==3.1.6           # Schablonen (Templates) fuer die HTML-Seiten
 python-multipart==0.0.32  # damit FastAPI HTML-Formulare lesen kann
+reportlab==5.1.3        # baut die Rechnung als PDF
+tzdata==2026.6           # Zeitzonen (deutsche Uhrzeit), unter Windows noetig
 pytest==9.2.0           # Tests ausfuehren
 httpx2==2.18.1          # wird von den Tests gebraucht, um die App "anzurufen"

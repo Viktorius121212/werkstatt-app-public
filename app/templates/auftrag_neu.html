@@ -1,0 +1,14 @@
+{% extends "basis.html" %}
+{% block titel %}Neuer Auftrag{% endblock %}
+
+{% block inhalt %}
+<p><a href="/meister">← alle Aufträge</a></p>
+<h1>Neuer Auftrag</h1>
+<p class="klein">Ist das Kennzeichen schon bekannt, werden Fahrzeug und Kunde von damals übernommen.</p>
+<form method="post" action="/meister/auftraege/neu" class="karte">
+  {% with fahrzeug=none, kunde=none %}{% include "_kunde_fahrzeug_felder.html" %}{% endwith %}
+  <h3>Befund (kann auch später kommen)</h3>
+  <textarea name="befund" rows="4" placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …"></textarea>
+  <button type="submit" class="gross">Auftrag anlegen</button>
+</form>
+{% endblock %}

@@ -1,18 +1,25 @@
 """Tests fuer Baustein 2: KVA aus Befund. Laufen OHNE echte KI (Fake-KI)."""
 
+from sqlmodel import select
+
 from app.ki import hole_ki, json_aus_antwort, vorschlag_ohne_ki
 from app.main import app
 from app.modelle import Auftrag, Fahrzeug, Kunde, Preisposition, Werkstatt
 
 
 def lege_auftrag_an(session):
-    """Werkstatt mit kleiner Preisliste + Kunde + Auto + Auftrag."""
-    werkstatt = Werkstatt(name="Testwerkstatt", email="t@example.com", stundensatz_cent=10000)
-    session.add(werkstatt)
-    session.commit()
-    belaege = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Bremsbelaege vorne",
+    """Kleine Preisliste + Kunde + Auto + Auftrag in der Testwerkstatt.
+
+    Gibt es die Testwerkstatt (aus conftest.py) noch nicht, wird sie angelegt.
+    """
+    werkstatt = session.exec(select(Werkstatt).where(Werkstatt.name == "Testwerkstatt")).first()
+    if werkstatt is None:
+        werkstatt = Werkstatt(name="Testwerkstatt", email="t@example.com", stundensatz_cent=10000)
+        session.add(werkstatt)
+        session.commit()
+    belaege = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Bremsbeläge vorne",
                             preis_cent=5500, einheit="Satz")
-    oel = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Motoroel 5W-30",
+    oel = Preisposition(werkstatt_id=werkstatt.id, bezeichnung="Motoröl 5W-30",
                         preis_cent=1250, einheit="Liter")
     kunde = Kunde(werkstatt_id=werkstatt.id, name="Erika")
     session.add_all([belaege, oel, kunde])
@@ -98,3 +105,10 @@ def test_ohne_ki_stichwortsuche(session):
 def test_json_aus_geschwaetziger_ki_antwort():
     text = 'Okay, hier ist mein Vorschlag:\n```json\n{"teile": [], "arbeit": []}\n```'
     assert json_aus_antwort(text) == {"teile": [], "arbeit": []}
+
+
+def test_stichwortsuche_mit_und_ohne_umlaute(session):
+    _, belaege = lege_auftrag_an(session)   # heisst "Bremsbeläge vorne"
+    for befund in ["Bremsbeläge runter", "BREMSBELAEGE runter"]:
+        vorschlag = vorschlag_ohne_ki(befund, [belaege])
+        assert vorschlag["teile"] == [{"preisposition_id": belaege.id, "menge": 1}]

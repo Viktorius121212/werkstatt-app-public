@@ -1,0 +1,56 @@
+{% extends "basis.html" %}
+{#
+  Die Seite, die der KUNDE sieht (Link /k/<token>). Kein Menue, kein Login.
+  Oben steht der Name der Werkstatt statt "Werkstatt-App".
+#}
+{% block titel %}Kostenvoranschlag – {{ werkstatt.name }}{% endblock %}
+{% block kopf_extra %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block kopfzeile %}<span class="logo">{{ werkstatt.name }}</span>{% endblock %}
+
+{% block inhalt %}
+<h1>Ihr Kostenvoranschlag</h1>
+<div class="karte">
+  <b>Fahrzeug:</b> {{ fahrzeug.kennzeichen }} · {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
+  <b>Erstellt am:</b> {{ kva.erstellt_am | ortszeit }}
+</div>
+
+<table class="nur-lesen">
+  <thead><tr><th>Leistung / Teil</th><th>Menge</th><th>Einzelpreis</th><th>Summe</th></tr></thead>
+  <tbody>
+    {% for p in positionen %}
+      <tr>
+        <td data-label="Leistung / Teil">{{ p.bezeichnung }}</td>
+        <td data-label="Menge">{{ p.menge | menge }} {{ p.einheit }}</td>
+        <td data-label="Einzelpreis">{{ p.einzelpreis_cent | euro }}</td>
+        <td data-label="Summe" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="summen">
+  <div>Netto <span>{{ summen.netto_cent | euro }}</span></div>
+  <div>MwSt. {{ kva.mwst_prozent }} % <span>{{ summen.mwst_cent | euro }}</span></div>
+  <div class="brutto">Gesamt <span>{{ summen.brutto_cent | euro }}</span></div>
+</div>
+
+{% if kva.kunde_entscheidung is none %}
+  <p>Bitte prüfen Sie den Kostenvoranschlag. Mit „Freigeben“ beauftragen Sie die Arbeiten.</p>
+  <form method="post" action="/k/{{ token }}/annehmen">
+    <button type="submit" class="gross">✅ Freigeben</button>
+  </form>
+  <details class="karte">
+    <summary>Nicht einverstanden?</summary>
+    <form method="post" action="/k/{{ token }}/ablehnen">
+      <textarea name="nachricht" rows="3" placeholder="Nachricht an die Werkstatt (freiwillig)"></textarea>
+      <button type="submit" class="gross rot">Ablehnen</button>
+    </form>
+  </details>
+{% elif kva.kunde_entscheidung.value == "angenommen" %}
+  <div class="hinweis ok">✅ Freigegeben am {{ kva.kunde_entschieden_am | ortszeit }}. Vielen Dank! Wir legen los.</div>
+{% else %}
+  <div class="hinweis warnung">Abgelehnt am {{ kva.kunde_entschieden_am | ortszeit }}. Wir melden uns bei Ihnen.</div>
+{% endif %}
+
+<p class="klein">Fragen? {{ werkstatt.name }}{% if werkstatt.telefon %} · Tel. <a href="tel:{{ werkstatt.telefon }}">{{ werkstatt.telefon }}</a>{% endif %} · <a href="mailto:{{ werkstatt.email }}">{{ werkstatt.email }}</a></p>
+{% endblock %}
