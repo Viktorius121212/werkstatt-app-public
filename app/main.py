@@ -19,6 +19,8 @@ from app.modelle import Werkstatt
 from app.routen_kunde import router as kunde_router
 from app.routen_kva import router as kva_router
 from app.routen_oberflaeche import router as oberflaeche_router
+from app.routen_rechnung import router as rechnung_router
+from app.routen_verwaltung import router as verwaltung_router
 
 
 @asynccontextmanager
@@ -31,7 +33,10 @@ async def beim_start(app: FastAPI):
 
 app = FastAPI(title="Werkstatt-App", lifespan=beim_start)
 app.include_router(kva_router)  # Baustein 2: Kostenvoranschlag
+# Verwaltung zuerst, sonst haelt /meister/auftraege/{id} das Wort "neu" fuer eine Nummer
+app.include_router(verwaltung_router)  # Baustein 5: neuer Auftrag, Preisliste, Einstellungen
 app.include_router(oberflaeche_router)  # Baustein 3: Meister-Oberflaeche (/meister)
+app.include_router(rechnung_router)  # Baustein 5: Rechnungen als PDF
 app.include_router(kunde_router)  # Baustein 4: Kundenlink (/k/...)
 # Feste Dateien (CSS, JavaScript) aus dem Ordner app/static unter /static anbieten
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")

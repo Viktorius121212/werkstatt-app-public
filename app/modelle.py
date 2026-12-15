@@ -12,10 +12,11 @@ Geld speichern wir in CENT als ganze Zahl (int), z. B. 12,50 EUR = 1250.
 Grund: Kommazahlen (float) haben winzige Rundungsfehler, ganze Zahlen nicht.
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional
 
+from sqlalchemy import Column, LargeBinary, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -33,6 +34,21 @@ class Werkstatt(SQLModel, table=True):
     stundensatz_cent: int = 9500  # Arbeitsstunde netto, Standard 95,00 EUR
     erstellt_am: datetime = Field(default_factory=jetzt)
 
+    # --- Baustein 5: Stammdaten fuer die Rechnung (Pflichtangaben § 14 UStG) ---
+    inhaber: Optional[str] = None       # z. B. "Inh. Hans Meier"
+    strasse: Optional[str] = None
+    plz: Optional[str] = None
+    ort: Optional[str] = None
+    telefon: Optional[str] = None
+    steuernummer: Optional[str] = None  # vom Finanzamt ...
+    ust_id: Optional[str] = None        # ... oder USt-IdNr. (eins von beiden ist Pflicht)
+    iban: Optional[str] = None
+    bic: Optional[str] = None
+    bank: Optional[str] = None
+    zahlungsziel_tage: int = 14
+    # Die Nummer, die die NAECHSTE Rechnung bekommt (lueckenlos hochzaehlen)
+    naechste_rechnungsnummer: int = 1
+
 
 class Kunde(SQLModel, table=True):
     """Ein Kunde der Werkstatt (Autobesitzer)."""
@@ -42,6 +58,9 @@ class Kunde(SQLModel, table=True):
     name: str
     email: Optional[str] = None
     telefon: Optional[str] = None
+    strasse: Optional[str] = None  # Adresse brauchen wir fuer die Rechnung
+    plz: Optional[str] = None
+    ort: Optional[str] = None
 
 
 class Fahrzeug(SQLModel, table=True):
@@ -92,7 +111,9 @@ class Preisposition(SQLModel, table=True):
     bezeichnung: str
     art: Positionsart = Positionsart.TEIL
     preis_cent: int  # netto, pro Einheit
-    einheit: str = "Stück"  # z. B. "Stueck", "Satz", "Liter"
+    einheit: str = "Stück"  # z. B. "Stück", "Satz", "Liter"
+    # Statt Loeschen auf "inaktiv" setzen: alte KVAs verweisen evtl. noch darauf
+    aktiv: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -145,3 +166,36 @@ class KVAPosition(SQLModel, table=True):
     einheit: str = "Stück"
     einzelpreis_cent: int      # netto, pro Einheit
     preisposition_id: Optional[int] = Field(default=None, foreign_key="preisposition.id")
+
+
+# ---------------------------------------------------------------------------
+# Baustein 5: Rechnung
+# ---------------------------------------------------------------------------
+
+
+class Rechnung(SQLModel, table=True):
+    """Eine fertige Rechnung. Wird NIE mehr geaendert.
+
+    Das PDF wird beim Erstellen einmal gebaut und hier gespeichert.
+    Aendert die Werkstatt spaeter ihre Adresse, bleibt die alte Rechnung,
+    wie sie war (so verlangt es auch das Finanzamt).
+    """
+
+    # Jede Rechnungsnummer gibt es pro Werkstatt nur einmal
+    __table_args__ = (UniqueConstraint("werkstatt_id", "nummer"),)
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    auftrag_id: int = Field(foreign_key="auftrag.id", index=True)
+    kva_id: int = Field(foreign_key="kostenvoranschlag.id", unique=True)  # 1 Rechnung pro KVA
+    nummer: int                     # 1, 2, 3 ... (lueckenlos pro Werkstatt)
+    rechnungsnummer: str            # so steht sie auf dem Papier, z. B. "RE-00001"
+    rechnungsdatum: date
+    leistungsdatum: date            # wann die Arbeit gemacht wurde
+    kunde_name: str                 # zum schnellen Anzeigen in der Liste
+    netto_cent: int
+    mwst_prozent: int
+    mwst_cent: int
+    brutto_cent: int
+    pdf: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    erstellt_am: datetime = Field(default_factory=jetzt)

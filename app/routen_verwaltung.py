@@ -1,0 +1,231 @@
+"""
+Verwaltungs-Seiten fuer den Meister (Baustein 5):
+
+    /meister/auftraege/neu        neuen Auftrag anlegen (Kunde + Fahrzeug + Befund)
+    /meister/auftraege/{id}/daten Kunde und Fahrzeug bearbeiten (Formular auf der Auftragsseite)
+    /meister/preisliste           Preisliste ansehen, ergaenzen, aendern
+    /meister/einstellungen        Stammdaten der Werkstatt (fuer Rechnung und Kundenseite)
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from sqlmodel import Session, select
+
+from app.anmeldung import aktuelle_werkstatt
+from app.datenbank import hole_session
+from app.modelle import (Auftrag, Fahrzeug, Kunde, Positionsart, Preisposition,
+                         Werkstatt)
+from app.vorlagen import euro_zu_cent, templates
+
+router = APIRouter(prefix="/meister", include_in_schema=False)
+
+
+def leer_zu_none(text: Optional[str]) -> Optional[str]:
+    """Leere Formularfelder als 'nichts' (None) speichern, nicht als ''."""
+    text = (text or "").strip()
+    return text or None
+
+
+def km_aus_text(text: Optional[str]) -> Optional[int]:
+    """'123.456' oder '123456' -> 123456, leer -> None"""
+    text = (text or "").replace(".", "").replace(" ", "").strip()
+    if not text:
+        return None
+    if not text.isdigit():
+        raise HTTPException(400, "Kilometerstand bitte nur als Zahl eingeben")
+    return int(text)
+
+
+def cent_aus_text(text: str) -> int:
+    try:
+        return euro_zu_cent(text)
+    except ValueError:
+        raise HTTPException(400, f"'{text}' ist kein gültiger Betrag")
+
+
+def kennzeichen_vergleich(text: str) -> str:
+    """'ol-ab 123' und 'OL AB123' sollen als gleich gelten."""
+    return text.upper().replace(" ", "").replace("-", "")
+
+
+# --- Neuer Auftrag -------------------------------------------------------------
+
+@router.get("/auftraege/neu")
+def auftrag_neu_seite(request: Request, werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return templates.TemplateResponse(request, "auftrag_neu.html", {"werkstatt": werkstatt})
+
+
+@router.post("/auftraege/neu")
+def auftrag_neu_speichern(
+    kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
+    fin: str = Form(""), km_stand: str = Form(""),
+    kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
+    kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
+    befund: str = Form(""),
+    session: Session = Depends(hole_session),
+    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+):
+    """Kennt die Werkstatt das Kennzeichen schon, nehmen wir Fahrzeug und Kunde von damals."""
+    fahrzeug = None
+    for f in session.exec(select(Fahrzeug).where(Fahrzeug.werkstatt_id == werkstatt.id)).all():
+        if kennzeichen_vergleich(f.kennzeichen) == kennzeichen_vergleich(kennzeichen):
+            fahrzeug = f
+            break
+
+    if fahrzeug is None:
+        kunde = Kunde(werkstatt_id=werkstatt.id, name=kunde_name.strip(),
+                      email=leer_zu_none(kunde_email), telefon=leer_zu_none(kunde_telefon),
+                      strasse=leer_zu_none(kunde_strasse), plz=leer_zu_none(kunde_plz),
+                      ort=leer_zu_none(kunde_ort))
+        session.add(kunde)
+        session.commit()
+        session.refresh(kunde)
+        fahrzeug = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
+                            kennzeichen=kennzeichen.strip().upper(), marke=marke.strip(),
+                            modell=modell.strip(), fin=leer_zu_none(fin),
+                            km_stand=km_aus_text(km_stand))
+    else:
+        km = km_aus_text(km_stand)
+        if km is not None:
+            fahrzeug.km_stand = km
+    session.add(fahrzeug)
+    session.commit()
+    session.refresh(fahrzeug)
+
+    auftrag = Auftrag(werkstatt_id=werkstatt.id, fahrzeug_id=fahrzeug.id, befund=befund.strip())
+    session.add(auftrag)
+    session.commit()
+    session.refresh(auftrag)
+    return RedirectResponse(f"/meister/auftraege/{auftrag.id}", status_code=303)
+
+
+# --- Kunde und Fahrzeug bearbeiten -------------------------------------------------
+
+@router.post("/auftraege/{auftrag_id}/daten")
+def auftrag_daten_speichern(
+    auftrag_id: int,
+    kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
+    fin: str = Form(""), km_stand: str = Form(""),
+    kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
+    kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
+    session: Session = Depends(hole_session),
+    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+):
+    auftrag = session.get(Auftrag, auftrag_id)
+    if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
+        raise HTTPException(404, "Auftrag nicht gefunden")
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    kunde = session.get(Kunde, fahrzeug.kunde_id)
+
+    fahrzeug.kennzeichen = kennzeichen.strip().upper()
+    fahrzeug.marke = marke.strip()
+    fahrzeug.modell = modell.strip()
+    fahrzeug.fin = leer_zu_none(fin)
+    fahrzeug.km_stand = km_aus_text(km_stand)
+    kunde.name = kunde_name.strip()
+    kunde.email = leer_zu_none(kunde_email)
+    kunde.telefon = leer_zu_none(kunde_telefon)
+    kunde.strasse = leer_zu_none(kunde_strasse)
+    kunde.plz = leer_zu_none(kunde_plz)
+    kunde.ort = leer_zu_none(kunde_ort)
+    session.add_all([fahrzeug, kunde])
+    session.commit()
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?gespeichert=1", status_code=303)
+
+
+# --- Preisliste ------------------------------------------------------------------
+
+def hole_preis_oder_404(session: Session, preis_id: int, werkstatt: Werkstatt) -> Preisposition:
+    preis = session.get(Preisposition, preis_id)
+    if preis is None or preis.werkstatt_id != werkstatt.id:
+        raise HTTPException(404, "Preis nicht gefunden")
+    return preis
+
+
+@router.get("/preisliste")
+def preisliste_seite(request: Request, session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    preise = session.exec(
+        select(Preisposition)
+        .where(Preisposition.werkstatt_id == werkstatt.id, Preisposition.aktiv == True)  # noqa: E712
+        .order_by(Preisposition.bezeichnung)
+    ).all()
+    return templates.TemplateResponse(request, "preisliste.html",
+                                      {"preise": preise, "werkstatt": werkstatt})
+
+
+@router.post("/preisliste")
+def preis_neu(bezeichnung: str = Form(...), preis: str = Form(...),
+              einheit: str = Form("Stück"), art: Positionsart = Form(Positionsart.TEIL),
+              session: Session = Depends(hole_session),
+              werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    session.add(Preisposition(werkstatt_id=werkstatt.id, bezeichnung=bezeichnung.strip(),
+                              preis_cent=cent_aus_text(preis), einheit=einheit.strip() or "Stück",
+                              art=art))
+    session.commit()
+    return RedirectResponse("/meister/preisliste", status_code=303)
+
+
+@router.post("/preisliste/{preis_id}")
+def preis_aendern(preis_id: int, bezeichnung: str = Form(...), preis: str = Form(...),
+                  einheit: str = Form("Stück"),
+                  session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    eintrag = hole_preis_oder_404(session, preis_id, werkstatt)
+    eintrag.bezeichnung = bezeichnung.strip()
+    eintrag.preis_cent = cent_aus_text(preis)
+    eintrag.einheit = einheit.strip() or "Stück"
+    session.add(eintrag)
+    session.commit()
+    return RedirectResponse("/meister/preisliste", status_code=303)
+
+
+@router.post("/preisliste/{preis_id}/entfernen")
+def preis_entfernen(preis_id: int, session: Session = Depends(hole_session),
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Nicht wirklich loeschen, nur ausblenden (alte KVAs verweisen evtl. darauf)."""
+    eintrag = hole_preis_oder_404(session, preis_id, werkstatt)
+    eintrag.aktiv = False
+    session.add(eintrag)
+    session.commit()
+    return RedirectResponse("/meister/preisliste", status_code=303)
+
+
+# --- Einstellungen (Stammdaten der Werkstatt) ----------------------------------------
+
+@router.get("/einstellungen")
+def einstellungen_seite(request: Request, gespeichert: bool = False,
+                        werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return templates.TemplateResponse(request, "einstellungen.html",
+                                      {"werkstatt": werkstatt, "gespeichert": gespeichert})
+
+
+@router.post("/einstellungen")
+def einstellungen_speichern(
+    name: str = Form(...), email: str = Form(...), inhaber: str = Form(""),
+    strasse: str = Form(""), plz: str = Form(""), ort: str = Form(""), telefon: str = Form(""),
+    steuernummer: str = Form(""), ust_id: str = Form(""),
+    iban: str = Form(""), bic: str = Form(""), bank: str = Form(""),
+    stundensatz: str = Form(...), zahlungsziel_tage: int = Form(14),
+    session: Session = Depends(hole_session),
+    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+):
+    werkstatt.name = name.strip()
+    werkstatt.email = email.strip()
+    werkstatt.inhaber = leer_zu_none(inhaber)
+    werkstatt.strasse = leer_zu_none(strasse)
+    werkstatt.plz = leer_zu_none(plz)
+    werkstatt.ort = leer_zu_none(ort)
+    werkstatt.telefon = leer_zu_none(telefon)
+    werkstatt.steuernummer = leer_zu_none(steuernummer)
+    werkstatt.ust_id = leer_zu_none(ust_id)
+    werkstatt.iban = leer_zu_none(iban)
+    werkstatt.bic = leer_zu_none(bic)
+    werkstatt.bank = leer_zu_none(bank)
+    werkstatt.stundensatz_cent = cent_aus_text(stundensatz)
+    werkstatt.zahlungsziel_tage = max(0, zahlungsziel_tage)
+    session.add(werkstatt)
+    session.commit()
+    return RedirectResponse("/meister/einstellungen?gespeichert=true", status_code=303)

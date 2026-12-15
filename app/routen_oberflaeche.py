@@ -26,7 +26,8 @@ from app.kundenlink import jetzt, kundenlink, nachricht_an_kunden, whatsapp_link
 from app.kva import positionen_holen, summen_berechnen
 from app.vorlagen import STATUS_TEXT, templates
 from app.modelle import (Auftrag, Fahrzeug, Kostenvoranschlag, KundenEntscheidung,
-                         KVAStatus, Kunde, Werkstatt)
+                         KVAStatus, Kunde, Rechnung, Werkstatt)
+from app.rechnung import heute
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
                             kva_freigeben)
 from app.routen_kunde import entscheidung_speichern
@@ -63,7 +64,7 @@ def auftragsliste(request: Request, session: Session = Depends(hole_session)):
 # --- Seite 2: Ein Auftrag ---------------------------------------------------
 
 @router.get("/auftraege/{auftrag_id}")
-def auftrag_seite(auftrag_id: int, request: Request,
+def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
                   session: Session = Depends(hole_session)):
     auftrag = hole_auftrag_oder_404(session, auftrag_id)
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
@@ -76,6 +77,8 @@ def auftrag_seite(auftrag_id: int, request: Request,
     ).all()
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
+        "gespeichert": gespeichert,
+        "rechnungen": session.exec(select(Rechnung).where(Rechnung.auftrag_id == auftrag.id)).all(),
         "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
     })
 
@@ -97,7 +100,7 @@ def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
 # --- Seite 3: KVA bearbeiten ------------------------------------------------
 
 @router.get("/kva/{kva_id}")
-def kva_seite(kva_id: int, request: Request, meldung: str = "",
+def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "",
               session: Session = Depends(hole_session)):
     kva = hole_kva_oder_404(session, kva_id)
     auftrag = session.get(Auftrag, kva.auftrag_id)
@@ -120,7 +123,9 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "",
         "kunde": kunde, "positionen": positionen, "summen": summen,
         "gesperrt": kva.status != KVAStatus.ENTWURF,
         "link": link, "whatsapp_link": wa_link, "email_aktiv": email_aktiv(),
-        "meldung": meldung,
+        "meldung": meldung, "fehler": fehler,
+        "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
+        "heute": heute().isoformat(),
     })
 
 

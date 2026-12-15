@@ -12,6 +12,13 @@
   </div>
 {% endif %}
 
+{% if fehler %}
+  <div class="hinweis fehler">❌ {{ fehler }}
+    {% if "Werkstatt" in fehler %}<br><a href="/meister/einstellungen">→ Einstellungen öffnen</a>{% endif %}
+    {% if "Kunde:" in fehler %}<br><a href="/meister/auftraege/{{ auftrag.id }}">→ Kundendaten auf der Auftragsseite ergänzen</a>{% endif %}
+  </div>
+{% endif %}
+
 {% if meldung == "email_ok" %}
   <div class="hinweis ok">✉️ E-Mail an den Kunden wurde verschickt.</div>
 {% elif meldung == "email_fehler" %}
@@ -53,6 +60,19 @@
       {% if kva.email_gesendet_am %}<p class="klein">Zuletzt per E-Mail gesendet: {{ kva.email_gesendet_am | ortszeit }}</p>{% endif %}
     {% else %}
       <p class="klein">E-Mail-Versand ist noch nicht eingerichtet. Link kopieren oder per WhatsApp schicken.</p>
+    {% endif %}
+
+    {# ---- Baustein 5: Rechnung ---- #}
+    {% if rechnung %}
+      <p><a class="knopf" href="/meister/rechnungen/{{ rechnung.id }}.pdf">📄 Rechnung {{ rechnung.rechnungsnummer }} herunterladen</a></p>
+    {% elif kva.kunde_entscheidung and kva.kunde_entscheidung.value == "angenommen" %}
+      <h3>Rechnung</h3>
+      <form method="post" action="/meister/kva/{{ kva.id }}/rechnung"
+            onsubmit="return confirm('Rechnung jetzt erstellen? Danach kann sie nicht mehr geändert werden.')">
+        <label>Leistungsdatum (wann wurde die Arbeit gemacht?)
+          <input type="date" name="leistungsdatum" value="{{ heute }}" required></label>
+        <button type="submit" class="gross">Rechnung erstellen</button>
+      </form>
     {% endif %}
 
     {% if kva.kunde_entscheidung is none %}

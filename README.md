@@ -19,6 +19,9 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
 | `app/kundenlink.py` | Baustein 4: geheimer Link, Text fuer WhatsApp/E-Mail, WhatsApp-Link. |
 | `app/routen_kunde.py` | Baustein 4: Kundenseite `/k/<link>` (ohne Login): Freigeben oder Ablehnen. |
 | `app/email_versand.py` | Baustein 4: E-Mail ueber SMTP (Absender = Werkstattname, Antwort an Werkstatt). |
+| `app/rechnung.py` | Baustein 5: Rechnung mit fortlaufender Nummer, PDF mit allen Pflichtangaben. |
+| `app/routen_rechnung.py` | Baustein 5: Rechnung erstellen, Liste, PDF-Download. |
+| `app/routen_verwaltung.py` | Neuer Auftrag, Kunde/Fahrzeug bearbeiten, Preisliste, Einstellungen (Stammdaten). |
 | `app/vorlagen.py` | Gemeinsame Helfer fuer alle HTML-Seiten (Euro-Format, deutsche Uhrzeit). |
 | `app/templates/` | HTML-Schablonen (Jinja2) fuer die Seiten: Auftragsliste, Auftrag, KVA. |
 | `app/static/` | `stil.css` (Aussehen) und `kva.js` (Summen sofort rechnen, speichern). |

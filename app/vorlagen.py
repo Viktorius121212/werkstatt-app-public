@@ -50,3 +50,14 @@ STATUS_TEXT = {
     "abgerechnet": "Abgerechnet",
 }
 templates.env.globals["STATUS_TEXT"] = STATUS_TEXT
+
+
+def euro_zu_cent(text: str) -> int:
+    """Eingabe aus einem Formular in Cent umwandeln: '95' -> 9500, '12,50' -> 1250.
+
+    Auch '1.234,50' (mit Tausenderpunkt) klappt. Unsinn -> ValueError.
+    """
+    text = text.strip().replace("€", "").replace(" ", "")
+    if "," in text:
+        text = text.replace(".", "").replace(",", ".")
+    return round(float(text) * 100)

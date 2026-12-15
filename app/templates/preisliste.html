@@ -1,0 +1,33 @@
+{% extends "basis.html" %}
+{% block titel %}Preisliste{% endblock %}
+
+{% block inhalt %}
+<h1>Preisliste</h1>
+<p class="klein">Aus dieser Liste wählt die KI die Teile. Preise netto. Arbeitsstunde: {{ werkstatt.stundensatz_cent | euro }} (ändern unter Einstellungen).</p>
+
+{% for p in preise %}
+  <form method="post" action="/meister/preisliste/{{ p.id }}" class="karte raster">
+    <label>Bezeichnung<input name="bezeichnung" value="{{ p.bezeichnung }}" required></label>
+    <label>Preis € netto<input name="preis" value="{{ p.preis_cent | euro_ohne_zeichen }}" inputmode="decimal" required></label>
+    <label>Einheit<input name="einheit" value="{{ p.einheit }}"></label>
+    <div class="zeile">
+      <button type="submit">Speichern</button>
+      <button type="submit" formaction="/meister/preisliste/{{ p.id }}/entfernen" class="loeschen" title="Entfernen"
+              onclick="return confirm('Diesen Eintrag aus der Preisliste nehmen?')">🗑</button>
+    </div>
+  </form>
+{% else %}
+  <p>Noch keine Preise eingetragen.</p>
+{% endfor %}
+
+<h2>Neuer Eintrag</h2>
+<form method="post" action="/meister/preisliste" class="karte raster">
+  <label>Bezeichnung<input name="bezeichnung" required placeholder="z. B. Zündkerze"></label>
+  <label>Preis € netto<input name="preis" inputmode="decimal" required placeholder="12,50"></label>
+  <label>Einheit<input name="einheit" value="Stück"></label>
+  <label>Art
+    <select name="art"><option value="teil">Teil</option><option value="arbeit">Arbeit (Pauschale)</option></select>
+  </label>
+  <button type="submit">Hinzufügen</button>
+</form>
+{% endblock %}

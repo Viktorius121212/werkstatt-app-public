@@ -80,7 +80,8 @@ def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
         raise HTTPException(400, "Befund ist leer")
 
     preisliste = session.exec(
-        select(Preisposition).where(Preisposition.werkstatt_id == auftrag.werkstatt_id)
+        select(Preisposition).where(Preisposition.werkstatt_id == auftrag.werkstatt_id,
+                                    Preisposition.aktiv == True)  # noqa: E712 (nur aktive Preise)
     ).all()
     vorschlag, quelle = ki(auftrag.befund, preisliste)
 

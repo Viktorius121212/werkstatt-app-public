@@ -16,7 +16,16 @@
 </head>
 <body>
   <header>
-    {% block kopfzeile %}<a href="/meister" class="logo">🔧 Werkstatt-App</a>{% endblock %}
+    {% block kopfzeile %}
+      <a href="/meister" class="logo">🔧 Werkstatt-App</a>
+      <nav>
+        <a href="/meister">Aufträge</a>
+        <a href="/meister/auftraege/neu">+ Neu</a>
+        <a href="/meister/preisliste">Preisliste</a>
+        <a href="/meister/rechnungen">Rechnungen</a>
+        <a href="/meister/einstellungen">Einstellungen</a>
+      </nav>
+    {% endblock %}
   </header>
   <main>
     {% block inhalt %}{% endblock %}

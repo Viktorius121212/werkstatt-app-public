@@ -1,0 +1,14 @@
+{% extends "basis.html" %}
+{% block titel %}Rechnungen{% endblock %}
+
+{% block inhalt %}
+<h1>Rechnungen</h1>
+{% for r in rechnungen %}
+  <a class="karte" href="/meister/rechnungen/{{ r.id }}.pdf">
+    <strong>{{ r.rechnungsnummer }}</strong> · {{ r.rechnungsdatum.strftime("%d.%m.%Y") }} · {{ r.kunde_name }}
+    <span style="float:right">{{ r.brutto_cent | euro }} 📄</span>
+  </a>
+{% else %}
+  <p>Noch keine Rechnungen. Eine Rechnung erstellst du auf der Seite eines angenommenen Kostenvoranschlags.</p>
+{% endfor %}
+{% endblock %}

@@ -18,7 +18,11 @@ def beispieldaten_anlegen() -> None:
             print("Es gibt schon Daten, ich mache nichts.")
             return
 
-        werkstatt = Werkstatt(name="Musterwerkstatt", email="info@musterwerkstatt.de")
+        werkstatt = Werkstatt(
+            name="Musterwerkstatt", email="info@musterwerkstatt.de", inhaber="Inh. Hans Muster",
+            strasse="Hauptstraße 1", plz="27777", ort="Ganderkesee", telefon="04222 12345",
+            steuernummer="56/123/45678", iban="DE02 1203 0000 0000 2020 51", bank="Musterbank",
+        )
         session.add(werkstatt)
         session.commit()        # jetzt bekommt die Werkstatt ihre id
         session.refresh(werkstatt)
@@ -35,13 +39,14 @@ def beispieldaten_anlegen() -> None:
                 art=Positionsart.TEIL, preis_cent=preis, einheit=einheit,
             ))
 
-        kunde = Kunde(werkstatt_id=werkstatt.id, name="Max Mustermann")
+        kunde = Kunde(werkstatt_id=werkstatt.id, name="Max Mustermann", telefon="0171 1234567",
+                      strasse="Musterweg 5", plz="27751", ort="Delmenhorst")
         session.add(kunde)
         session.commit()
         session.refresh(kunde)
 
         auto = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
-                        kennzeichen="OL-AB 123", marke="VW", modell="Golf 7")
+                        kennzeichen="OL-AB 123", marke="VW", modell="Golf 7", km_stand=98500)
         session.add(auto)
         session.commit()
         session.refresh(auto)
