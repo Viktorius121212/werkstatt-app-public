@@ -13,6 +13,7 @@ from sqlmodel import Session, SQLModel, select
 
 from app.datenbank import hole_session
 from app.ki import hole_ki
+from app.kundenlink import token_erzeugen
 from app.kva import entwurf_aus_vorschlag, positionen_holen, summen_berechnen
 from app.modelle import (Auftrag, Auftragsstatus, Kostenvoranschlag, KVAPosition,
                          KVAStatus, Positionsart, Preisposition)
@@ -137,10 +138,14 @@ def position_loeschen(kva_id: int, position_id: int,
 
 @router.post("/kva/{kva_id}/freigeben")
 def kva_freigeben(kva_id: int, session: Session = Depends(hole_session)):
-    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr."""
+    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr.
+
+    Gleichzeitig bekommt der KVA seinen geheimen Kundenlink (Baustein 4).
+    """
     kva = hole_kva_oder_404(session, kva_id)
     nur_im_entwurf(kva)
     kva.status = KVAStatus.FREIGEGEBEN
+    kva.kunden_token = token_erzeugen()
     session.add(kva)
     session.commit()
     session.refresh(kva)

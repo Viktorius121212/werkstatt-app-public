@@ -16,6 +16,7 @@ from sqlmodel import Session, select
 
 from app.datenbank import hole_session, tabellen_anlegen
 from app.modelle import Werkstatt
+from app.routen_kunde import router as kunde_router
 from app.routen_kva import router as kva_router
 from app.routen_oberflaeche import router as oberflaeche_router
 
@@ -31,6 +32,7 @@ async def beim_start(app: FastAPI):
 app = FastAPI(title="Werkstatt-App", lifespan=beim_start)
 app.include_router(kva_router)  # Baustein 2: Kostenvoranschlag
 app.include_router(oberflaeche_router)  # Baustein 3: Meister-Oberflaeche (/meister)
+app.include_router(kunde_router)  # Baustein 4: Kundenlink (/k/...)
 # Feste Dateien (CSS, JavaScript) aus dem Ordner app/static unter /static anbieten
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

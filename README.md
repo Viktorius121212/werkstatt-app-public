@@ -16,6 +16,10 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
 | `app/kva.py` | Macht aus dem Vorschlag einen KVA-Entwurf mit Preisen aus der Preisliste, rechnet Summen. |
 | `app/routen_kva.py` | API-Endpunkte: KVA erzeugen, Positionen aendern/hinzufuegen/loeschen, freigeben. |
 | `app/routen_oberflaeche.py` | Baustein 3: die Webseiten fuer den Meister unter `/meister`. |
+| `app/kundenlink.py` | Baustein 4: geheimer Link, Text fuer WhatsApp/E-Mail, WhatsApp-Link. |
+| `app/routen_kunde.py` | Baustein 4: Kundenseite `/k/<link>` (ohne Login): Freigeben oder Ablehnen. |
+| `app/email_versand.py` | Baustein 4: E-Mail ueber SMTP (Absender = Werkstattname, Antwort an Werkstatt). |
+| `app/vorlagen.py` | Gemeinsame Helfer fuer alle HTML-Seiten (Euro-Format, deutsche Uhrzeit). |
 | `app/templates/` | HTML-Schablonen (Jinja2) fuer die Seiten: Auftragsliste, Auftrag, KVA. |
 | `app/static/` | `stil.css` (Aussehen) und `kva.js` (Summen sofort rechnen, speichern). |
 | `app/beispieldaten.py` | Fuellt die Datenbank mit Testdaten zum Ausprobieren. |

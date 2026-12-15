@@ -12,10 +12,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titel %}Werkstatt-App{% endblock %}</title>
   <link rel="stylesheet" href="/static/stil.css">
+  {% block kopf_extra %}{% endblock %}
 </head>
 <body>
   <header>
-    <a href="/meister" class="logo">🔧 Werkstatt-App</a>
+    {% block kopfzeile %}<a href="/meister" class="logo">🔧 Werkstatt-App</a>{% endblock %}
   </header>
   <main>
     {% block inhalt %}{% endblock %}

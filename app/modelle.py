@@ -63,6 +63,7 @@ class Auftragsstatus(str, Enum):
     OFFEN = "offen"                  # Auto ist da, noch kein Befund
     KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist fertig
     FREIGEGEBEN = "freigegeben"      # Kunde hat zugestimmt
+    ABGELEHNT = "abgelehnt"          # Kunde hat den KVA abgelehnt
     ERLEDIGT = "erledigt"            # Arbeit ist gemacht
     ABGERECHNET = "abgerechnet"      # Rechnung ist raus
 
@@ -101,7 +102,14 @@ class Preisposition(SQLModel, table=True):
 
 class KVAStatus(str, Enum):
     ENTWURF = "entwurf"          # Meister kann noch alles aendern
-    FREIGEGEBEN = "freigegeben"  # fertig, wird nicht mehr veraendert
+    FREIGEGEBEN = "freigegeben"  # Meister ist fertig, wird nicht mehr veraendert
+
+
+class KundenEntscheidung(str, Enum):
+    """Was der Kunde ueber den Kundenlink geantwortet hat (Baustein 4)."""
+
+    ANGENOMMEN = "angenommen"
+    ABGELEHNT = "abgelehnt"
 
 
 class Kostenvoranschlag(SQLModel, table=True):
@@ -114,6 +122,15 @@ class Kostenvoranschlag(SQLModel, table=True):
     mwst_prozent: int = 19   # Mehrwertsteuersatz in Prozent
     quelle: str = "ki"       # "ki" oder "ohne_ki" (Stichwortsuche als Ersatz)
     erstellt_am: datetime = Field(default_factory=jetzt)
+
+    # --- Baustein 4: Kundenlink ---
+    # Geheimer, zufaelliger Teil des Links (/k/<token>). Wer ihn kennt, sieht den KVA.
+    kunden_token: Optional[str] = Field(default=None, index=True, unique=True)
+    kunde_entscheidung: Optional[KundenEntscheidung] = None  # leer = noch keine Antwort
+    kunde_entschieden_am: Optional[datetime] = None
+    kunde_nachricht: Optional[str] = None  # optionaler Text vom Kunden
+    telefonisch: bool = False  # True = Meister hat die Antwort eingetragen (Telefon)
+    email_gesendet_am: Optional[datetime] = None
 
 
 class KVAPosition(SQLModel, table=True):

@@ -1,0 +1,90 @@
+"""
+Die Kundenseite (Baustein 4): /k/<token>
+
+Oeffentlich, ohne Login. Der lange, zufaellige Token im Link ist der Schluessel.
+Der Kunde sieht seinen KVA und klickt "Freigeben" oder "Ablehnen".
+"""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from sqlmodel import Session, select
+
+from app.datenbank import hole_session
+from app.kundenlink import jetzt
+from app.kva import positionen_holen, summen_berechnen
+from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug, Kostenvoranschlag,
+                         KundenEntscheidung, KVAStatus, Werkstatt)
+from app.vorlagen import templates
+
+router = APIRouter(prefix="/k", include_in_schema=False)
+
+
+def hole_kva_per_token(session: Session, token: str) -> Kostenvoranschlag:
+    """Sucht den KVA zum Token. Falscher Token -> 404 (wir verraten nichts)."""
+    kva = session.exec(
+        select(Kostenvoranschlag).where(Kostenvoranschlag.kunden_token == token)
+    ).first()
+    if kva is None or kva.status != KVAStatus.FREIGEGEBEN:
+        raise HTTPException(404, "Diesen Kostenvoranschlag gibt es nicht (mehr).")
+    return kva
+
+
+def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
+                           entscheidung: KundenEntscheidung,
+                           nachricht: Optional[str] = None,
+                           telefonisch: bool = False) -> None:
+    """Speichert Ja/Nein des Kunden mit Zeitstempel und setzt den Auftragsstatus.
+
+    Wird auch vom Meister benutzt, wenn der Kunde am Telefon zusagt.
+    Eine Entscheidung kann nicht nachtraeglich geaendert werden.
+    """
+    if kva.kunde_entscheidung is not None:
+        raise HTTPException(409, "Der Kunde hat schon entschieden.")
+    kva.kunde_entscheidung = entscheidung
+    kva.kunde_entschieden_am = jetzt()
+    kva.kunde_nachricht = (nachricht or "").strip() or None
+    kva.telefonisch = telefonisch
+
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    if entscheidung == KundenEntscheidung.ANGENOMMEN:
+        auftrag.status = Auftragsstatus.FREIGEGEBEN
+    else:
+        auftrag.status = Auftragsstatus.ABGELEHNT
+    session.add(kva)
+    session.add(auftrag)
+    session.commit()
+
+
+@router.get("/{token}")
+def kundenseite(token: str, request: Request, session: Session = Depends(hole_session)):
+    kva = hole_kva_per_token(session, token)
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    positionen = positionen_holen(session, kva.id)
+    antwort = templates.TemplateResponse(request, "kunde.html", {
+        "kva": kva,
+        "fahrzeug": session.get(Fahrzeug, auftrag.fahrzeug_id),
+        "werkstatt": session.get(Werkstatt, kva.werkstatt_id),
+        "positionen": positionen,
+        "summen": summen_berechnen(positionen, kva.mwst_prozent),
+        "token": token,
+    })
+    # Der Link soll nicht ueber "Referer" an andere Seiten weitergegeben werden
+    antwort.headers["Referrer-Policy"] = "no-referrer"
+    return antwort
+
+
+@router.post("/{token}/annehmen")
+def kunde_nimmt_an(token: str, session: Session = Depends(hole_session)):
+    kva = hole_kva_per_token(session, token)
+    entscheidung_speichern(session, kva, KundenEntscheidung.ANGENOMMEN)
+    return RedirectResponse(f"/k/{token}", status_code=303)
+
+
+@router.post("/{token}/ablehnen")
+def kunde_lehnt_ab(token: str, nachricht: str = Form(""),
+                   session: Session = Depends(hole_session)):
+    kva = hole_kva_per_token(session, token)
+    entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht)
+    return RedirectResponse(f"/k/{token}", status_code=303)

@@ -12,8 +12,71 @@
   </div>
 {% endif %}
 
+{% if meldung == "email_ok" %}
+  <div class="hinweis ok">✉️ E-Mail an den Kunden wurde verschickt.</div>
+{% elif meldung == "email_fehler" %}
+  <div class="hinweis fehler">❌ Die E-Mail konnte nicht verschickt werden. Bitte Link kopieren oder per WhatsApp schicken.</div>
+{% endif %}
+
 {% if gesperrt %}
   <div class="hinweis ok">✅ Freigegeben. Dieser KVA kann nicht mehr geändert werden.</div>
+
+  {# ---- Baustein 4: An den Kunden schicken und Antwort sehen ---- #}
+  <div class="karte" id="kunde">
+    <h2>Kunde: {{ kunde.name }}</h2>
+    {% if kva.kunde_entscheidung is none %}
+      <p><span class="status status-kva_erstellt">Wartet auf Antwort</span></p>
+    {% elif kva.kunde_entscheidung.value == "angenommen" %}
+      <p><span class="status status-freigegeben">Angenommen</span>
+         am {{ kva.kunde_entschieden_am | ortszeit }}{% if kva.telefonisch %} (telefonisch, vom Meister eingetragen){% endif %}</p>
+    {% else %}
+      <p><span class="status status-abgelehnt">Abgelehnt</span>
+         am {{ kva.kunde_entschieden_am | ortszeit }}{% if kva.telefonisch %} (telefonisch){% endif %}</p>
+      {% if kva.kunde_nachricht %}<p>Nachricht vom Kunden: „{{ kva.kunde_nachricht }}“</p>{% endif %}
+    {% endif %}
+
+    <label for="kundenlink">Link für den Kunden</label>
+    <div class="zeile">
+      <input id="kundenlink" value="{{ link }}" readonly>
+      <button type="button" id="link-kopieren">Link kopieren</button>
+    </div>
+    <p>
+      <a class="knopf whatsapp" href="{{ whatsapp_link }}" target="_blank" rel="noopener">Per WhatsApp teilen</a>
+      <a class="knopf" href="{{ link }}" target="_blank" rel="noopener">Kundenansicht öffnen</a>
+    </p>
+
+    {% if email_aktiv %}
+      <form method="post" action="/meister/kva/{{ kva.id }}/email" class="zeile">
+        <input type="email" name="an" value="{{ kunde.email or '' }}" placeholder="E-Mail des Kunden" required>
+        <button type="submit">Per E-Mail senden</button>
+      </form>
+      {% if kva.email_gesendet_am %}<p class="klein">Zuletzt per E-Mail gesendet: {{ kva.email_gesendet_am | ortszeit }}</p>{% endif %}
+    {% else %}
+      <p class="klein">E-Mail-Versand ist noch nicht eingerichtet. Link kopieren oder per WhatsApp schicken.</p>
+    {% endif %}
+
+    {% if kva.kunde_entscheidung is none %}
+      <details>
+        <summary>Kunde hat angerufen?</summary>
+        <form method="post" action="/meister/kva/{{ kva.id }}/telefonisch">
+          <button type="submit" name="entscheidung" value="angenommen">Telefonisch angenommen</button>
+          <button type="submit" name="entscheidung" value="abgelehnt" class="rot" style="color:white">Telefonisch abgelehnt</button>
+        </form>
+      </details>
+    {% endif %}
+  </div>
+  <script>
+    // "Link kopieren": legt den Link in die Zwischenablage
+    document.getElementById("link-kopieren").addEventListener("click", async (e) => {
+      const feld = document.getElementById("kundenlink");
+      try {
+        await navigator.clipboard.writeText(feld.value);
+      } catch {
+        feld.select(); document.execCommand("copy");  // Ersatz fuer alte Browser
+      }
+      e.target.textContent = "✓ Kopiert";
+    });
+  </script>
 {% endif %}
 
 <!--
@@ -60,7 +123,7 @@
 
 {% if not gesperrt %}
   <form id="freigeben-formular" method="post" action="/meister/kva/{{ kva.id }}/freigeben">
-    <button type="submit" class="gross">Freigeben</button>
+    <button type="submit" class="gross">Freigeben und Kundenlink erzeugen</button>
   </form>
   <script src="/static/kva.js"></script>
 {% endif %}
