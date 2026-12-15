@@ -3,7 +3,7 @@
 Web-App fuer kleine Kfz- und Motorradwerkstaetten:
 Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnung.
 
-**Stand: Baustein 1** – Grundgeruest und Datenbank.
+**Stand: Baustein 2** – KI-Kostenvoranschlag aus dem Befund.
 
 ## Was liegt wo?
 
@@ -12,6 +12,9 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
 | `app/main.py` | Startpunkt der Web-App (FastAPI). Startseite `/` und `/werkstaetten`. |
 | `app/modelle.py` | Die Datenbank-Tabellen: Werkstatt, Kunde, Fahrzeug, Auftrag, Preisposition. |
 | `app/datenbank.py` | Verbindung zur Datenbank (SQLite-Datei `werkstatt.db`). |
+| `app/ki.py` | Fragt die KI (Bionic, spaeter Claude) nach einem Vorschlag. Ohne KI: Stichwortsuche. |
+| `app/kva.py` | Macht aus dem Vorschlag einen KVA-Entwurf mit Preisen aus der Preisliste, rechnet Summen. |
+| `app/routen_kva.py` | API-Endpunkte: KVA erzeugen, Positionen aendern/hinzufuegen/loeschen, freigeben. |
 | `app/beispieldaten.py` | Fuellt die Datenbank mit Testdaten zum Ausprobieren. |
 | `tests/` | Automatische Tests (pruefen, ob alles funktioniert). |
 | `requirements.txt` | Liste der Bibliotheken, die installiert werden muessen. |
@@ -32,7 +35,7 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
    ```
 5. **App starten:**
    ```
-   uvicorn app.main:app --reload
+   python -m uvicorn app.main:app --reload
    ```
    Dann im Browser oeffnen:
    - http://127.0.0.1:8000 → "Werkstatt-App laeuft"
@@ -44,10 +47,21 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
    ```
    pytest
    ```
-   Am Ende sollte `5 passed` stehen.
+   Am Ende sollte `11 passed, 1 skipped` stehen (skipped = die MwSt.-Uebung).
 
 ## Wissenswert
 
 - **Geld in Cent:** Preise sind ganze Zahlen in Cent (12,50 EUR = `1250`), damit es keine Rundungsfehler gibt.
 - **Mandanten:** Jede Tabelle hat `werkstatt_id`, damit die Daten der Werkstaetten getrennt bleiben.
 - **Datenbank neu anfangen:** Einfach die Datei `werkstatt.db` loeschen. Beim naechsten Start wird sie leer neu angelegt.
+
+## KI einstellen (Baustein 2)
+
+Standard: Bionic auf dem Laptop unter `http://localhost:1235/v1`.
+Andere Werte in PowerShell vor dem Start setzen:
+```
+$env:KI_MODELL = "name-wie-in-bionic-angezeigt"
+$env:KI_URL = "http://localhost:1235/v1"
+$env:KI_AKTIV = "0"     # KI aus -> nur Stichwortsuche
+```
+Laeuft keine KI, wird automatisch die Stichwortsuche benutzt (`quelle: "ohne_ki"`).

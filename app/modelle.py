@@ -92,3 +92,39 @@ class Preisposition(SQLModel, table=True):
     art: Positionsart = Positionsart.TEIL
     preis_cent: int  # netto, pro Einheit
     einheit: str = "Stueck"  # z. B. "Stueck", "Satz", "Liter"
+
+
+# ---------------------------------------------------------------------------
+# Baustein 2: Kostenvoranschlag (KVA)
+# ---------------------------------------------------------------------------
+
+
+class KVAStatus(str, Enum):
+    ENTWURF = "entwurf"          # Meister kann noch alles aendern
+    FREIGEGEBEN = "freigegeben"  # fertig, wird nicht mehr veraendert
+
+
+class Kostenvoranschlag(SQLModel, table=True):
+    """Der KVA zu einem Auftrag. Die einzelnen Zeilen stehen in KVAPosition."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    auftrag_id: int = Field(foreign_key="auftrag.id", index=True)
+    status: KVAStatus = KVAStatus.ENTWURF
+    mwst_prozent: int = 19   # Mehrwertsteuersatz in Prozent
+    quelle: str = "ki"       # "ki" oder "ohne_ki" (Stichwortsuche als Ersatz)
+    erstellt_am: datetime = Field(default_factory=jetzt)
+
+
+class KVAPosition(SQLModel, table=True):
+    """Eine Zeile im KVA, z. B. '1 Satz Bremsbelaege vorne' oder '1,5 Std Arbeitszeit'."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
+    kva_id: int = Field(foreign_key="kostenvoranschlag.id", index=True)
+    art: Positionsart = Positionsart.TEIL
+    bezeichnung: str
+    menge: float = 1           # Stueckzahl, Liter oder Stunden (bei Arbeit)
+    einheit: str = "Stueck"
+    einzelpreis_cent: int      # netto, pro Einheit
+    preisposition_id: Optional[int] = Field(default=None, foreign_key="preisposition.id")

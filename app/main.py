@@ -1,7 +1,7 @@
 """
 Startpunkt der Web-App.
 
-Starten mit:   uvicorn app.main:app --reload
+Starten mit:   python -m uvicorn app.main:app --reload
 Dann im Browser:  http://127.0.0.1:8000
 Automatische API-Doku:  http://127.0.0.1:8000/docs
 """
@@ -13,6 +13,7 @@ from sqlmodel import Session, select
 
 from app.datenbank import hole_session, tabellen_anlegen
 from app.modelle import Werkstatt
+from app.routen_kva import router as kva_router
 
 
 @asynccontextmanager
@@ -24,6 +25,7 @@ async def beim_start(app: FastAPI):
 
 
 app = FastAPI(title="Werkstatt-App", lifespan=beim_start)
+app.include_router(kva_router)  # Baustein 2: Kostenvoranschlag
 
 
 @app.get("/")
