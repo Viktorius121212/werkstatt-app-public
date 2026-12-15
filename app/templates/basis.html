@@ -24,6 +24,7 @@
         <a href="/meister/preisliste">Preisliste</a>
         <a href="/meister/rechnungen">Rechnungen</a>
         <a href="/meister/einstellungen">Einstellungen</a>
+        {% if angemeldet %}<span class="angemeldet" title="Du bist angemeldet als {{ angemeldet }}">👤 {{ angemeldet }}</span>{% endif %}
         <form method="post" action="/abmelden" style="display:inline"><button class="abmelden">Abmelden</button></form>
       </nav>
     {% endblock %}

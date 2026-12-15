@@ -67,6 +67,7 @@ def aktuelle_werkstatt(request: Request, nutzer: Nutzer = Depends(aktueller_nutz
     # Fuer die Seiten merken (Zaehler "neue Kundenantworten" oben im Menue, siehe vorlagen.py)
     request.state.werkstatt_id = nutzer.werkstatt_id
     request.state.db = session
+    request.state.angemeldet = anzeigename(nutzer)  # fuer "👤 Hans" oben im Menue
     return session.get(Werkstatt, nutzer.werkstatt_id)
 
 

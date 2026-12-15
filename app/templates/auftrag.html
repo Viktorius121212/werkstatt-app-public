@@ -7,6 +7,24 @@
 
 {% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
 {% if fehler %}<div class="hinweis fehler">❌ {{ fehler }}</div>{% endif %}
+<div id="offen-bei" class="hinweis warnung" {% if not offen_bei %}hidden{% endif %}>
+  👀 Gerade geöffnet von: <b id="offen-bei-namen">{{ offen_bei | join(", ") }}</b>
+</div>
+<script>
+  // Alle 15 Sekunden: "Ich habe den Auftrag noch offen" und nachsehen, wer sonst da ist
+  (() => {
+    const adresse = "/auftraege/{{ auftrag.id }}";
+    async function melden() {
+      try {
+        const info = await (await fetch(adresse + "/anwesend", {method: "POST"})).json();
+        document.getElementById("offen-bei-namen").textContent = info.andere.join(", ");
+        document.getElementById("offen-bei").hidden = info.andere.length === 0;
+      } catch (e) { /* kurz kein Netz: beim naechsten Mal wieder */ }
+    }
+    setInterval(melden, 15000);
+    window.addEventListener("pagehide", () => navigator.sendBeacon(adresse + "/verlassen"));
+  })();
+</script>
 
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
@@ -62,9 +80,6 @@
 {% elif entwurf %}
   <h2>Befund</h2>
   <div class="karte">{{ auftrag.befund or "–" }}</div>
-  {% if entwurf_offen_bei %}
-  <div class="hinweis warnung">👀 Gerade geöffnet von: <b>{{ entwurf_offen_bei | join(", ") }}</b></div>
-  {% endif %}
   <p><a class="knopf aktiv" href="/meister/kva/{{ entwurf.id }}">✏️ Zum offenen Entwurf (KVA {{ entwurf.id }})</a></p>
 {% else %}
 {#
