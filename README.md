@@ -51,7 +51,7 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
    ```
    pytest
    ```
-   Am Ende sollte `18 passed, 1 skipped` stehen (skipped = die Kilometerstand-Uebung).
+   Am Ende sollte `19 passed` stehen.
 
 ## Wissenswert
 

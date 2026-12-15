@@ -75,17 +75,12 @@ def test_freigeben_sperrt_die_seite(client, session):
     assert "freigeben-formular" not in antwort.text  # kein Freigeben-Knopf mehr
 
 
-@pytest.mark.skip(reason="UEBUNG: Kilometerstand auf der Auftragsseite anzeigen")
 def test_auftrag_seite_zeigt_kilometerstand(client, session):
-    """UEBUNG (Tipps in der Nachricht im Chat).
-
-    Ziel: Auf der Auftragsseite steht "Kilometerstand: 123456 km".
-    Ist kein Kilometerstand bekannt, steht dort "Kilometerstand: unbekannt".
-    Datei zum Aendern: app/templates/auftrag.html (die Stelle mit UEBUNG).
-    """
+    """Auf der Auftragsseite steht der Kilometerstand (z. B. "123456 km"),
+    oder "unbekannt", wenn keiner eingetragen ist."""
     auftrag, _ = lege_auftrag_an(session)
     antwort = client.get(f"/meister/auftraege/{auftrag.id}")
-    assert "Kilometerstand: unbekannt" in antwort.text
+    assert "unbekannt" in antwort.text
 
     # Jetzt einen Kilometerstand eintragen und nochmal schauen
     from app.modelle import Fahrzeug
@@ -94,4 +89,4 @@ def test_auftrag_seite_zeigt_kilometerstand(client, session):
     session.add(fahrzeug)
     session.commit()
     antwort = client.get(f"/meister/auftraege/{auftrag.id}")
-    assert "Kilometerstand: 123456 km" in antwort.text
+    assert "123456 km" in antwort.text

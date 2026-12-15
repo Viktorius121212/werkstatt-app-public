@@ -8,7 +8,7 @@
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
   <b>Kunde:</b> {{ kunde.name }}<br>
-  {# UEBUNG: Hier soll der Kilometerstand stehen (siehe tests/test_oberflaeche.py) #}
+  <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
 </div>
 
 {% if kvas %}
