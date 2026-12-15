@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+{#
+  Grundgeruest fuer ALLE Seiten (Kopf, Farben, Menue).
+  Die anderen Schablonen beginnen mit  extends "basis.html"  und fuellen
+  nur den Block "inhalt" mit ihrem eigenen Teil.
+  (Kommentare mit Raute-Klammern sieht nur Jinja, nicht der Browser.)
+#}
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- sorgt dafuer, dass die Seite auf dem Handy nicht winzig aussieht -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titel %}Werkstatt-App{% endblock %}</title>
+  <link rel="stylesheet" href="/static/stil.css">
+</head>
+<body>
+  <header>
+    <a href="/meister" class="logo">🔧 Werkstatt-App</a>
+  </header>
+  <main>
+    {% block inhalt %}{% endblock %}
+  </main>
+</body>
+</html>

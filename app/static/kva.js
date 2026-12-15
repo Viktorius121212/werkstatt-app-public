@@ -1,0 +1,123 @@
+// Kleines JavaScript fuer die KVA-Seite.
+//
+// Bild dazu: Der Taschenrechner neben der Tabelle.
+// 1) Beim Tippen rechnet er die Summen SOFORT neu (nur im Browser).
+// 2) Verlaesst man ein Feld, speichert er die Aenderung beim Server
+//    (an den Schaltern aus Baustein 2: /kva/.../positionen/...).
+//    Der Server rechnet nochmal nach, seine Zahlen gelten am Ende.
+
+const tabelle = document.getElementById("kva-tabelle");
+const kvaId = tabelle.dataset.kvaId;
+const mwstProzent = Number(tabelle.dataset.mwst);
+const stundensatzCent = Number(tabelle.dataset.stundensatz);
+const statusZeile = document.getElementById("speicher-status");
+
+// Merkt sich laufende Speichervorgaenge, damit "Freigeben" darauf warten kann
+let offeneSpeicherungen = [];
+
+
+// --- Umrechnen: Euro-Text <-> Cent -----------------------------------------
+
+// "55,50" -> 5550
+function euroZuCent(text) {
+  const zahl = parseFloat(text.replace(",", "."));
+  return isNaN(zahl) ? 0 : Math.round(zahl * 100);
+}
+
+// 5550 -> "55,50 €"
+function centZuEuro(cent) {
+  return (cent / 100).toFixed(2).replace(".", ",") + " €";
+}
+
+
+// --- 1) Sofort neu rechnen (nur im Browser) ---------------------------------
+
+function summenNeuRechnen() {
+  let netto = 0;
+  for (const zeile of tabelle.querySelectorAll("tbody tr")) {
+    const menge = parseFloat(zeile.querySelector("[name=menge]").value) || 0;
+    const preis = euroZuCent(zeile.querySelector("[name=einzelpreis]").value);
+    const summe = Math.round(menge * preis);
+    zeile.querySelector(".zeilensumme").textContent = centZuEuro(summe);
+    netto += summe;
+  }
+  const mwst = Math.round(netto * mwstProzent / 100);
+  zeigeSummen({netto_cent: netto, mwst_cent: mwst, brutto_cent: netto + mwst});
+}
+
+function zeigeSummen(kva) {
+  document.getElementById("netto").textContent = centZuEuro(kva.netto_cent);
+  document.getElementById("mwst").textContent = centZuEuro(kva.mwst_cent);
+  document.getElementById("brutto").textContent = centZuEuro(kva.brutto_cent);
+}
+
+
+// --- 2) Beim Server speichern -------------------------------------------------
+
+// Schickt eine Anfrage an einen Schalter und zeigt danach die Summen vom Server.
+async function anServer(methode, adresse, daten) {
+  statusZeile.textContent = "Speichere …";
+  const antwort = await fetch(adresse, {
+    method: methode,
+    headers: {"Content-Type": "application/json"},
+    body: daten ? JSON.stringify(daten) : undefined,
+  });
+  if (!antwort.ok) {
+    statusZeile.textContent = "❌ Fehler beim Speichern (" + antwort.status + ")";
+    throw new Error("Speichern fehlgeschlagen");
+  }
+  const kva = await antwort.json();
+  zeigeSummen(kva);
+  statusZeile.textContent = "✓ Gespeichert";
+  return kva;
+}
+
+// Ein Feld wurde geaendert -> nur dieses Feld an den Server schicken
+function feldSpeichern(eingabe) {
+  const zeile = eingabe.closest("tr");
+  const adresse = `/kva/${kvaId}/positionen/${zeile.dataset.positionId}`;
+  let daten = {};
+  if (eingabe.name === "bezeichnung") daten.bezeichnung = eingabe.value;
+  if (eingabe.name === "menge") daten.menge = parseFloat(eingabe.value) || 0;
+  if (eingabe.name === "einzelpreis") daten.einzelpreis_cent = euroZuCent(eingabe.value);
+
+  const speicherung = anServer("PATCH", adresse, daten);
+  offeneSpeicherungen.push(speicherung);
+}
+
+
+// --- Wer reagiert auf was? ----------------------------------------------------
+
+// "input" = bei jedem Tastendruck, "change" = wenn man das Feld verlaesst
+tabelle.addEventListener("input", summenNeuRechnen);
+tabelle.addEventListener("change", (ereignis) => feldSpeichern(ereignis.target));
+
+// Muelleimer-Knopf: Zeile loeschen
+tabelle.addEventListener("click", async (ereignis) => {
+  if (!ereignis.target.classList.contains("loeschen")) return;
+  const zeile = ereignis.target.closest("tr");
+  if (!confirm("Diese Zeile wirklich löschen?")) return;
+  await anServer("DELETE", `/kva/${kvaId}/positionen/${zeile.dataset.positionId}`);
+  zeile.remove();
+});
+
+// Neue Zeilen: beim Server anlegen, dann Seite neu laden
+document.getElementById("neu-teil").addEventListener("click", async () => {
+  await anServer("POST", `/kva/${kvaId}/positionen`,
+                 {art: "teil", bezeichnung: "Neues Teil", menge: 1, einzelpreis_cent: 0});
+  location.reload();
+});
+document.getElementById("neu-arbeit").addEventListener("click", async () => {
+  await anServer("POST", `/kva/${kvaId}/positionen`,
+                 {art: "arbeit", bezeichnung: "Arbeitszeit", menge: 1, einheit: "Std",
+                  einzelpreis_cent: stundensatzCent});
+  location.reload();
+});
+
+// Freigeben: erst warten, bis alles gespeichert ist, dann wirklich abschicken
+document.getElementById("freigeben-formular").addEventListener("submit", async (ereignis) => {
+  ereignis.preventDefault();  // noch nicht abschicken
+  if (!confirm("KVA freigeben? Danach kann nichts mehr geändert werden.")) return;
+  await Promise.all(offeneSpeicherungen);
+  ereignis.target.submit();   // jetzt abschicken
+});

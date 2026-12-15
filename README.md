@@ -3,7 +3,7 @@
 Web-App fuer kleine Kfz- und Motorradwerkstaetten:
 Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnung.
 
-**Stand: Baustein 2** – KI-Kostenvoranschlag aus dem Befund.
+**Stand: Baustein 3** – Meister-Oberflaeche im Browser (auch Handy).
 
 ## Was liegt wo?
 
@@ -15,6 +15,9 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
 | `app/ki.py` | Fragt die KI (Bionic, spaeter Claude) nach einem Vorschlag. Ohne KI: Stichwortsuche. |
 | `app/kva.py` | Macht aus dem Vorschlag einen KVA-Entwurf mit Preisen aus der Preisliste, rechnet Summen. |
 | `app/routen_kva.py` | API-Endpunkte: KVA erzeugen, Positionen aendern/hinzufuegen/loeschen, freigeben. |
+| `app/routen_oberflaeche.py` | Baustein 3: die Webseiten fuer den Meister unter `/meister`. |
+| `app/templates/` | HTML-Schablonen (Jinja2) fuer die Seiten: Auftragsliste, Auftrag, KVA. |
+| `app/static/` | `stil.css` (Aussehen) und `kva.js` (Summen sofort rechnen, speichern). |
 | `app/beispieldaten.py` | Fuellt die Datenbank mit Testdaten zum Ausprobieren. |
 | `tests/` | Automatische Tests (pruefen, ob alles funktioniert). |
 | `requirements.txt` | Liste der Bibliotheken, die installiert werden muessen. |
@@ -40,6 +43,7 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
    Dann im Browser oeffnen:
    - http://127.0.0.1:8000 → "Werkstatt-App laeuft"
    - http://127.0.0.1:8000/werkstaetten → die Musterwerkstatt
+   - http://127.0.0.1:8000/meister → **Meister-Oberflaeche** (Auftraege, KVA)
    - http://127.0.0.1:8000/docs → automatische Doku zum Ausprobieren
 
    Beenden mit `Strg + C` im Terminal.
@@ -47,7 +51,7 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
    ```
    pytest
    ```
-   Am Ende sollte `11 passed, 1 skipped` stehen (skipped = die MwSt.-Uebung).
+   Am Ende sollte `18 passed, 1 skipped` stehen (skipped = die Kilometerstand-Uebung).
 
 ## Wissenswert
 

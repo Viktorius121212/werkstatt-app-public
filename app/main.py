@@ -3,17 +3,21 @@ Startpunkt der Web-App.
 
 Starten mit:   python -m uvicorn app.main:app --reload
 Dann im Browser:  http://127.0.0.1:8000
+Meister-Oberflaeche:  http://127.0.0.1:8000/meister
 Automatische API-Doku:  http://127.0.0.1:8000/docs
 """
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
 
 from app.datenbank import hole_session, tabellen_anlegen
 from app.modelle import Werkstatt
 from app.routen_kva import router as kva_router
+from app.routen_oberflaeche import router as oberflaeche_router
 
 
 @asynccontextmanager
@@ -26,6 +30,9 @@ async def beim_start(app: FastAPI):
 
 app = FastAPI(title="Werkstatt-App", lifespan=beim_start)
 app.include_router(kva_router)  # Baustein 2: Kostenvoranschlag
+app.include_router(oberflaeche_router)  # Baustein 3: Meister-Oberflaeche (/meister)
+# Feste Dateien (CSS, JavaScript) aus dem Ordner app/static unter /static anbieten
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 
 @app.get("/")

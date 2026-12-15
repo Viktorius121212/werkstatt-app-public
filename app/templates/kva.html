@@ -1,0 +1,67 @@
+{% extends "basis.html" %}
+{% block titel %}KVA {{ kva.id }}{% endblock %}
+
+{% block inhalt %}
+<p><a href="/meister/auftraege/{{ auftrag.id }}">← zurück zum Auftrag</a></p>
+<h1>Kostenvoranschlag {{ kva.id }} · {{ fahrzeug.kennzeichen }}</h1>
+
+{% if kva.quelle == "ohne_ki" %}
+  <div class="hinweis warnung">
+    ⚠️ Die KI war nicht erreichbar. Dieser Entwurf kommt aus der einfachen
+    Stichwortsuche. Bitte jede Zeile genau prüfen.
+  </div>
+{% endif %}
+
+{% if gesperrt %}
+  <div class="hinweis ok">✅ Freigegeben. Dieser KVA kann nicht mehr geändert werden.</div>
+{% endif %}
+
+<!--
+  Die data-...-Angaben sind kleine Zettel fuer das JavaScript (kva.js):
+  Welche KVA-Nummer, welcher MwSt.-Satz, welcher Stundensatz.
+-->
+<table id="kva-tabelle" data-kva-id="{{ kva.id }}" data-mwst="{{ kva.mwst_prozent }}"
+       data-stundensatz="{{ werkstatt.stundensatz_cent }}">
+  <thead>
+    <tr>
+      <th>Bezeichnung</th><th>Menge</th><th>Einheit</th><th>Einzelpreis €</th><th>Summe</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for p in positionen %}
+      <tr data-position-id="{{ p.id }}">
+        <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ p.bezeichnung }}" {% if gesperrt %}disabled{% endif %}></td>
+        <td data-label="Menge"><input name="menge" type="number" step="0.1" min="0" value="{{ p.menge }}"
+                   inputmode="decimal" {% if gesperrt %}disabled{% endif %}></td>
+        <td data-label="Einheit">{{ p.einheit }}</td>
+        <td data-label="Einzelpreis €"><input name="einzelpreis" value="{{ p.einzelpreis_cent | euro_ohne_zeichen }}"
+                   inputmode="decimal" {% if gesperrt %}disabled{% endif %}></td>
+        <td data-label="Summe" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>
+        <td>{% if not gesperrt %}<button class="loeschen" title="Zeile löschen">🗑</button>{% endif %}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% if not gesperrt %}
+  <p>
+    <button id="neu-teil">+ Teil</button>
+    <button id="neu-arbeit">+ Arbeitszeit</button>
+  </p>
+{% endif %}
+
+<div class="summen">
+  <div>Netto <span id="netto">{{ summen.netto_cent | euro }}</span></div>
+  <div>MwSt. {{ kva.mwst_prozent }} % <span id="mwst">{{ summen.mwst_cent | euro }}</span></div>
+  <div class="brutto">Brutto <span id="brutto">{{ summen.brutto_cent | euro }}</span></div>
+</div>
+
+<p id="speicher-status" class="klein"></p>
+
+{% if not gesperrt %}
+  <form id="freigeben-formular" method="post" action="/meister/kva/{{ kva.id }}/freigeben">
+    <button type="submit" class="gross">Freigeben</button>
+  </form>
+  <script src="/static/kva.js"></script>
+{% endif %}
+{% endblock %}
