@@ -8,7 +8,7 @@ die Summen. So kann die KI keinen Preis "erfinden".
 
 from sqlmodel import Session, select
 
-from app.modelle import (Auftrag, Kostenvoranschlag, KVAPosition, Positionsart,
+from app.modelle import (Auftrag, Auftragsstatus, Kostenvoranschlag, KVAPosition, Positionsart,
                          Preisposition, Werkstatt)
 
 
@@ -70,3 +70,33 @@ def entwurf_aus_vorschlag(session: Session, auftrag: Auftrag, vorschlag: dict,
 
 def positionen_holen(session: Session, kva_id: int) -> list[KVAPosition]:
     return list(session.exec(select(KVAPosition).where(KVAPosition.kva_id == kva_id)).all())
+
+
+def kva_ueberarbeiten(session: Session, alt: Kostenvoranschlag) -> Kostenvoranschlag:
+    """Macht aus einem freigegebenen KVA eine neue Version zum Bearbeiten.
+
+    Bild dazu: Das alte Blatt wird nicht radiert, sondern abgeheftet und mit
+    "ersetzt" gestempelt. Der Meister bekommt eine Kopie als neuen Entwurf.
+    Der alte Kundenlink zeigt danach nur noch "ersetzt durch neue Version".
+    """
+    neu = Kostenvoranschlag(
+        werkstatt_id=alt.werkstatt_id, auftrag_id=alt.auftrag_id,
+        mwst_prozent=alt.mwst_prozent, quelle=alt.quelle,
+        version=alt.version + 1, vorgaenger_id=alt.id,
+    )
+    session.add(neu)
+    session.commit()
+    session.refresh(neu)
+    for p in positionen_holen(session, alt.id):
+        session.add(KVAPosition(
+            werkstatt_id=p.werkstatt_id, kva_id=neu.id, art=p.art, bezeichnung=p.bezeichnung,
+            menge=p.menge, einheit=p.einheit, einzelpreis_cent=p.einzelpreis_cent,
+            preisposition_id=p.preisposition_id,
+        ))
+    alt.ersetzt_durch_id = neu.id
+    alt.antwort_ungelesen = False
+    auftrag = session.get(Auftrag, alt.auftrag_id)
+    auftrag.status = Auftragsstatus.KVA_ERSTELLT
+    session.add_all([alt, auftrag])
+    session.commit()
+    return neu

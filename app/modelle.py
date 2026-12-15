@@ -152,6 +152,14 @@ class Kostenvoranschlag(SQLModel, table=True):
     kunde_nachricht: Optional[str] = None  # optionaler Text vom Kunden
     telefonisch: bool = False  # True = Meister hat die Antwort eingetragen (Telefon)
     email_gesendet_am: Optional[datetime] = None
+    # True = Kunde hat geantwortet, Meister hat den KVA seitdem noch nicht angeschaut
+    antwort_ungelesen: bool = False
+
+    # --- Ueberarbeiten: Version 2, 3 ... eines KVA ---
+    version: int = 1
+    vorgaenger_id: Optional[int] = Field(default=None, foreign_key="kostenvoranschlag.id")
+    # Gesetzt, wenn es eine neuere Version gibt -> der alte Kundenlink gilt nicht mehr
+    ersetzt_durch_id: Optional[int] = None
 
 
 class KVAPosition(SQLModel, table=True):

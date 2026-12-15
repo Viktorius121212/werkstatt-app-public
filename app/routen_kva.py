@@ -15,9 +15,11 @@ from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
 from app.datenbank import hole_session
 from app.ki import hole_ki
 from app.kundenlink import token_erzeugen
-from app.kva import entwurf_aus_vorschlag, positionen_holen, summen_berechnen
+from app.kva import (entwurf_aus_vorschlag, kva_ueberarbeiten, positionen_holen,
+                     summen_berechnen)
 from app.modelle import (Auftrag, Auftragsstatus, Kostenvoranschlag, KVAPosition,
-                         KVAStatus, Positionsart, Preisposition, Werkstatt)
+                         KundenEntscheidung, KVAStatus, Positionsart, Preisposition,
+                         Werkstatt)
 
 # Alle Schalter hier brauchen einen Login (Baustein 6)
 router = APIRouter(tags=["Kostenvoranschlag"], dependencies=[Depends(aktueller_nutzer)])
@@ -160,3 +162,21 @@ def kva_freigeben(kva_id: int, session: Session = Depends(hole_session),
     session.commit()
     session.refresh(kva)
     return kva_anzeigen(session, kva)
+
+
+@router.post("/kva/{kva_id}/ueberarbeiten")
+def kva_ueberarbeiten_schalter(kva_id: int, session: Session = Depends(hole_session),
+                               werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Freigegebenen KVA noch mal aendern: legt Version 2 (3, ...) als Entwurf an.
+
+    Geht nur, solange der Kunde NICHT zugestimmt hat (abgelehnt oder noch keine Antwort).
+    """
+    alt = hole_kva_oder_404(session, kva_id, werkstatt)
+    if alt.status != KVAStatus.FREIGEGEBEN:
+        raise HTTPException(409, "Ein Entwurf kann direkt bearbeitet werden")
+    if alt.ersetzt_durch_id is not None:
+        raise HTTPException(409, "Es gibt schon eine neuere Version")
+    if alt.kunde_entscheidung == KundenEntscheidung.ANGENOMMEN:
+        raise HTTPException(409, "Der Kunde hat schon zugestimmt, der KVA bleibt so")
+    neu = kva_ueberarbeiten(session, alt)
+    return kva_anzeigen(session, neu)

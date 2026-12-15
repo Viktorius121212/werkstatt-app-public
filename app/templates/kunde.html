@@ -8,7 +8,7 @@
 {% block kopfzeile %}<span class="logo">{{ werkstatt.name }}</span>{% endblock %}
 
 {% block inhalt %}
-<h1>Ihr Kostenvoranschlag</h1>
+<h1>Ihr Kostenvoranschlag{% if kva.version > 1 %} (überarbeitet){% endif %}</h1>
 <div class="karte">
   <b>Fahrzeug:</b> {{ fahrzeug.kennzeichen }} · {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
   <b>Erstellt am:</b> {{ kva.erstellt_am | ortszeit }}
@@ -34,7 +34,10 @@
   <div class="brutto">Gesamt <span>{{ summen.brutto_cent | euro }}</span></div>
 </div>
 
-{% if kva.kunde_entscheidung is none %}
+{% if ersetzt %}
+  <div class="hinweis warnung">Dieser Kostenvoranschlag wurde überarbeitet und durch eine neue Version ersetzt.
+    Die Werkstatt schickt Ihnen einen neuen Link.</div>
+{% elif kva.kunde_entscheidung is none %}
   <p>Bitte prüfen Sie den Kostenvoranschlag. Mit „Freigeben“ beauftragen Sie die Arbeiten.</p>
   <form method="post" action="/k/{{ token }}/annehmen">
     <button type="submit" class="gross">✅ Freigeben</button>

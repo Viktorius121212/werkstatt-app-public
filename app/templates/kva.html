@@ -3,7 +3,20 @@
 
 {% block inhalt %}
 <p><a href="/meister/auftraege/{{ auftrag.id }}">← zurück zum Auftrag</a></p>
-<h1>Kostenvoranschlag {{ kva.id }} · {{ fahrzeug.kennzeichen }}</h1>
+<h1>Kostenvoranschlag {{ kva.id }}{% if kva.version > 1 %} (Version {{ kva.version }}){% endif %} · {{ fahrzeug.kennzeichen }}</h1>
+
+{% if kva.ersetzt_durch_id %}
+  <div class="hinweis warnung">Dieser KVA wurde überarbeitet. Der alte Kundenlink zeigt nur noch „ersetzt“.
+    <a href="/meister/kva/{{ kva.ersetzt_durch_id }}">→ zur neuen Version</a></div>
+{% endif %}
+
+{% if vorgaenger %}
+  <div class="hinweis info">Überarbeitung von <a href="/meister/kva/{{ vorgaenger.id }}">KVA {{ vorgaenger.id }}</a>.
+    {% if vorgaenger.kunde_entscheidung and vorgaenger.kunde_entscheidung.value == "abgelehnt" %}
+      Der Kunde hatte abgelehnt{% if vorgaenger.kunde_nachricht %}: „{{ vorgaenger.kunde_nachricht }}“{% else %}.{% endif %}
+    {% endif %}
+  </div>
+{% endif %}
 
 {% if kva.quelle == "ohne_ki" %}
   <div class="hinweis warnung">
@@ -25,8 +38,8 @@
   <div class="hinweis fehler">❌ Die E-Mail konnte nicht verschickt werden. Bitte Link kopieren oder per WhatsApp schicken.</div>
 {% endif %}
 
-{% if gesperrt %}
-  <div class="hinweis ok">✅ Freigegeben. Dieser KVA kann nicht mehr geändert werden.</div>
+{% if gesperrt and not kva.ersetzt_durch_id %}
+  <div class="hinweis ok">✅ Freigegeben.{% if darf_ueberarbeiten %} Zum Ändern unten „Überarbeiten“ klicken.{% else %} Dieser KVA kann nicht mehr geändert werden.{% endif %}</div>
 
   {# ---- Baustein 4: An den Kunden schicken und Antwort sehen ---- #}
   <div class="karte" id="kunde">
@@ -72,6 +85,13 @@
         <label>Leistungsdatum (wann wurde die Arbeit gemacht?)
           <input type="date" name="leistungsdatum" value="{{ heute }}" required></label>
         <button type="submit" class="gross">Rechnung erstellen</button>
+      </form>
+    {% endif %}
+
+    {% if darf_ueberarbeiten %}
+      <form method="post" action="/meister/kva/{{ kva.id }}/ueberarbeiten"
+            onsubmit="return confirm('Neue Version zum Bearbeiten anlegen? Der bisherige Kundenlink gilt dann nicht mehr.')">
+        <button type="submit" class="gross">✏️ Überarbeiten (neue Version)</button>
       </form>
     {% endif %}
 

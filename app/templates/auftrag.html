@@ -30,9 +30,11 @@
 {% if kvas %}
   <h2>Kostenvoranschläge</h2>
   {% for k in kvas %}
-    <a class="karte" href="/meister/kva/{{ k.id }}">
-      KVA {{ k.id }} –
-      {% if k.kunde_entscheidung %}vom Kunden {{ k.kunde_entscheidung.value }}
+    <a class="karte{% if k.antwort_ungelesen %} neu{% endif %}" href="/meister/kva/{{ k.id }}">
+      {% if k.antwort_ungelesen %}<span class="status status-neu">🔔 Neu</span>{% endif %}
+      KVA {{ k.id }}{% if k.version > 1 %} (Version {{ k.version }}){% endif %} –
+      {% if k.ersetzt_durch_id %}ersetzt durch neue Version
+      {% elif k.kunde_entscheidung %}vom Kunden {{ k.kunde_entscheidung.value }}
       {% elif k.status.value == "freigegeben" %}Freigegeben, wartet auf Kunden
       {% else %}Entwurf{% endif %}
     </a>

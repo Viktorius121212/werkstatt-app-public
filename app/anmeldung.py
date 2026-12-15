@@ -62,8 +62,11 @@ def aktueller_nutzer(request: Request, session: Session = Depends(hole_session))
     return nutzer
 
 
-def aktuelle_werkstatt(nutzer: Nutzer = Depends(aktueller_nutzer),
+def aktuelle_werkstatt(request: Request, nutzer: Nutzer = Depends(aktueller_nutzer),
                        session: Session = Depends(hole_session)) -> Werkstatt:
+    # Fuer die Seiten merken (Zaehler "neue Kundenantworten" oben im Menue, siehe vorlagen.py)
+    request.state.werkstatt_id = nutzer.werkstatt_id
+    request.state.db = session
     return session.get(Werkstatt, nutzer.werkstatt_id)
 
 
