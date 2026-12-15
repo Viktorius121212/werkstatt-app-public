@@ -18,7 +18,7 @@ import pytest
 from app.kva import mwst_berechnen
 
 
-@pytest.mark.skip(reason="Uebung fuer Viktor - zum Starten diese Zeile loeschen")
+
 def test_mwst_19_prozent():
     assert mwst_berechnen(10000, 19) == 1900   # 100,00 EUR -> 19,00 EUR
     assert mwst_berechnen(5500, 19) == 1045    # 55,00 EUR -> 10,45 EUR
