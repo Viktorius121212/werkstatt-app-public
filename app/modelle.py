@@ -80,7 +80,8 @@ class Auftragsstatus(str, Enum):
     """Die Stationen, die ein Auftrag durchlaeuft."""
 
     OFFEN = "offen"                  # Auto ist da, noch kein Befund
-    KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist fertig
+    KVA_ERSTELLT = "kva_erstellt"    # Kostenvoranschlag ist in Arbeit (Entwurf)
+    GESENDET = "gesendet"            # KVA ist beim Kunden, wartet auf Antwort
     FREIGEGEBEN = "freigegeben"      # Kunde hat zugestimmt
     ABGELEHNT = "abgelehnt"          # Kunde hat den KVA abgelehnt
     ERLEDIGT = "erledigt"            # Arbeit ist gemacht

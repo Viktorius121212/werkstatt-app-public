@@ -158,6 +158,9 @@ def kva_freigeben(kva_id: int, session: Session = Depends(hole_session),
     nur_im_entwurf(kva)
     kva.status = KVAStatus.FREIGEGEBEN
     kva.kunden_token = token_erzeugen()
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    auftrag.status = Auftragsstatus.GESENDET
+    session.add(auftrag)
     session.add(kva)
     session.commit()
     session.refresh(kva)
@@ -169,14 +172,15 @@ def kva_ueberarbeiten_schalter(kva_id: int, session: Session = Depends(hole_sess
                                werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Freigegebenen KVA noch mal aendern: legt Version 2 (3, ...) als Entwurf an.
 
-    Geht nur, solange der Kunde NICHT zugestimmt hat (abgelehnt oder noch keine Antwort).
+    Geht nur, wenn der Kunde ABGELEHNT hat. Solange er noch nicht geantwortet hat,
+    bleibt der KVA gesperrt (er hat ja den Link und soll nicht "unter der Hand" was anderes sehen).
     """
     alt = hole_kva_oder_404(session, kva_id, werkstatt)
     if alt.status != KVAStatus.FREIGEGEBEN:
         raise HTTPException(409, "Ein Entwurf kann direkt bearbeitet werden")
     if alt.ersetzt_durch_id is not None:
         raise HTTPException(409, "Es gibt schon eine neuere Version")
-    if alt.kunde_entscheidung == KundenEntscheidung.ANGENOMMEN:
-        raise HTTPException(409, "Der Kunde hat schon zugestimmt, der KVA bleibt so")
+    if alt.kunde_entscheidung != KundenEntscheidung.ABGELEHNT:
+        raise HTTPException(409, "Überarbeiten geht nur, wenn der Kunde abgelehnt hat")
     neu = kva_ueberarbeiten(session, alt)
     return kva_anzeigen(session, neu)

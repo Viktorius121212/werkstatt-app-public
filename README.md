@@ -64,7 +64,7 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    pytest
    ```
-   Am Ende sollte `59 passed` stehen.
+   Am Ende sollte `62 passed` stehen.
 
 ## Wissenswert
 

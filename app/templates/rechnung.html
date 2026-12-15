@@ -1,0 +1,43 @@
+{% extends "basis.html" %}
+{% block titel %}Rechnung {{ rechnung.rechnungsnummer }}{% endblock %}
+
+{% block inhalt %}
+<p><a href="/meister/rechnungen">← alle Rechnungen</a></p>
+<h1>Rechnung {{ rechnung.rechnungsnummer }}</h1>
+
+<div class="karte">
+  <b>Kunde:</b> {{ rechnung.kunde_name }} · {{ kennzeichen }}<br>
+  <b>Rechnungsdatum:</b> {{ rechnung.rechnungsdatum.strftime("%d.%m.%Y") }} ·
+  <b>Leistungsdatum:</b> {{ rechnung.leistungsdatum.strftime("%d.%m.%Y") }}<br>
+  <a href="/meister/auftraege/{{ rechnung.auftrag_id }}">→ zum Auftrag</a>
+</div>
+
+<p>
+  <a class="knopf" href="/meister/rechnungen/{{ rechnung.id }}.pdf?herunterladen=1">⬇️ Herunterladen</a>
+  <a class="knopf" href="/meister/rechnungen/{{ rechnung.id }}.pdf" target="_blank" rel="noopener">🖨️ Drucken / als PDF öffnen</a>
+</p>
+
+{# Kurzfassung als normale Webseite (geht auch auf dem Handy, wo PDFs oft nicht eingebettet werden) #}
+<table class="nur-lesen">
+  <thead><tr><th>Bezeichnung</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr></thead>
+  <tbody>
+    {% for p in positionen %}
+      <tr>
+        <td data-label="Bezeichnung">{{ p.bezeichnung }}</td>
+        <td data-label="Menge">{{ p.menge | menge }} {{ p.einheit }}</td>
+        <td data-label="Einzelpreis">{{ p.einzelpreis_cent | euro }}</td>
+        <td data-label="Gesamt" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<div class="summen">
+  <div>Netto <span>{{ rechnung.netto_cent | euro }}</span></div>
+  <div>MwSt. {{ rechnung.mwst_prozent }} % <span>{{ rechnung.mwst_cent | euro }}</span></div>
+  <div class="brutto">Gesamt <span>{{ rechnung.brutto_cent | euro }}</span></div>
+</div>
+
+<h2>So sieht das PDF aus</h2>
+<iframe class="pdf-vorschau" src="/meister/rechnungen/{{ rechnung.id }}.pdf" title="Rechnung als PDF"></iframe>
+<p class="klein">Wird das PDF hier nicht angezeigt (z. B. auf dem Handy)? Dann auf „Drucken / als PDF öffnen“ tippen.</p>
+{% endblock %}

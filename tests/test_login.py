@@ -112,6 +112,7 @@ def test_werkstaetten_sind_streng_getrennt(client, session):
                        json={"bezeichnung": "x", "einzelpreis_cent": 1}).status_code == 404
     assert client.post(f"/auftraege/{auftrag.id}/kva", json={}).status_code == 404
     assert client.get(f"/meister/rechnungen/{rechnung.id}.pdf").status_code == 404
+    assert client.get(f"/meister/rechnungen/{rechnung.id}").status_code == 404
     assert "RE-00001" not in client.get("/meister/rechnungen").text
     assert client.post(f"/meister/auftraege/{auftrag.id}/daten",
                        data={"kennzeichen": "X", "kunde_name": "X"}).status_code == 404

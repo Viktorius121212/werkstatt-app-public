@@ -166,3 +166,48 @@ def test_preisliste_hinzufuegen_aendern_entfernen(client, session):
     assert kerze.preis_cent == 1300
     client.post(f"/meister/preisliste/{kerze.id}/entfernen")
     assert 'value="Zündkerze"' not in client.get("/meister/preisliste").text
+
+
+def zwei_rechnungen(client, session):
+    kva1 = angenommener_kva(client, session)
+    stammdaten_eintragen(session, kva1)
+    kva2_id = zweiter_angenommener_kva(client, session, kva1)
+    client.post(f"/meister/kva/{kva1.id}/rechnung", data={"leistungsdatum": "2026-12-01"})
+    client.post(f"/meister/kva/{kva2_id}/rechnung", data={"leistungsdatum": "2026-12-15"})
+    return session.exec(Rechnung.__table__.select().order_by(Rechnung.nummer)).all()
+
+
+def test_rechnung_erst_ansehen_dann_herunterladen(client, session):
+    r1, _ = zwei_rechnungen(client, session)
+    seite = client.get(f"/meister/rechnungen/{r1.id}")
+    assert seite.status_code == 200
+    assert "Rechnung RE-00001" in seite.text
+    assert "Bremsbeläge vorne" in seite.text
+    assert "Herunterladen" in seite.text and "Drucken" in seite.text
+
+    ansehen = client.get(f"/meister/rechnungen/{r1.id}.pdf")
+    assert ansehen.headers["content-disposition"].startswith("inline")
+    laden = client.get(f"/meister/rechnungen/{r1.id}.pdf?herunterladen=1")
+    assert laden.headers["content-disposition"].startswith("attachment")
+
+    # Liste fuehrt zur Ansicht, nicht direkt zum Download
+    assert f'href="/meister/rechnungen/{r1.id}"' in client.get("/meister/rechnungen").text
+
+
+def test_rechnungen_suchen(client, session):
+    zwei_rechnungen(client, session)
+
+    def gefunden(**filter):
+        text = client.get("/meister/rechnungen", params=filter).text
+        return [n for n in ["RE-00001", "RE-00002"] if f"<strong>{n}</strong>" in text]
+
+    assert gefunden() == ["RE-00001", "RE-00002"]
+    assert gefunden(suche="re-00002") == ["RE-00002"]
+    assert gefunden(suche="erika") == ["RE-00001", "RE-00002"]       # Kunde
+    assert gefunden(suche="olx1") == ["RE-00001", "RE-00002"]        # Kennzeichen ohne Striche
+    assert gefunden(suche="niemand") == []
+    from app.rechnung import heute as heute_berlin
+    heute = heute_berlin().isoformat()
+    assert gefunden(von=heute, bis=heute) == ["RE-00001", "RE-00002"]
+    assert gefunden(bis="2000-01-01") == []
+    assert "Keine Rechnung gefunden" in client.get("/meister/rechnungen?suche=niemand").text

@@ -31,8 +31,9 @@ h1 { font-size: 1.4em; }
 a.karte:hover { background: #eef3fa; }
 
 /* Status-Schildchen */
-.status { font-size: 0.75em; padding: 2px 8px; border-radius: 10px; background: #ddd; vertical-align: middle; }
+.status { white-space: nowrap; font-size: 0.75em; padding: 2px 8px; border-radius: 10px; background: #ddd; vertical-align: middle; }
 .status-kva_erstellt { background: #fff3c4; }
+.status-gesendet { background: #ffe0b2; }
 .status-freigegeben { background: #c8f0d0; }
 .status-abgelehnt { background: #f8c8c8; }
 .status-abgerechnet { background: #cfe0ff; }
@@ -86,3 +87,4 @@ td.zeilensumme { white-space: nowrap; text-align: right; }
 .karte.neu { border-left: 5px solid #e74c3c; }
 .status-neu { background: #e74c3c; color: white; }
 .hinweis.info { background: #e3edfb; border: 1px solid #8fb1e3; }
+.pdf-vorschau { width: 100%; height: 80vh; border: 1px solid #ccc; border-radius: 8px; background: white; }

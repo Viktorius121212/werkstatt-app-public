@@ -152,8 +152,6 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),
         "vorgaenger": vorgaenger,
-        "darf_ueberarbeiten": (kva.status == KVAStatus.FREIGEGEBEN and kva.ersetzt_durch_id is None
-                               and kva.kunde_entscheidung != KundenEntscheidung.ANGENOMMEN),
     })
 
 

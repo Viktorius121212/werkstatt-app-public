@@ -12,7 +12,7 @@ const mwstProzent = Number(tabelle.dataset.mwst);
 const stundensatzCent = Number(tabelle.dataset.stundensatz);
 const statusZeile = document.getElementById("speicher-status");
 
-// Merkt sich laufende Speichervorgaenge, damit "Freigeben" darauf warten kann
+// Merkt sich laufende Speichervorgaenge, damit "An Kunden senden" darauf warten kann
 let offeneSpeicherungen = [];
 
 
@@ -114,10 +114,10 @@ document.getElementById("neu-arbeit").addEventListener("click", async () => {
   location.reload();
 });
 
-// Freigeben: erst warten, bis alles gespeichert ist, dann wirklich abschicken
+// An Kunden senden: erst warten, bis alles gespeichert ist, dann wirklich abschicken
 document.getElementById("freigeben-formular").addEventListener("submit", async (ereignis) => {
   ereignis.preventDefault();  // noch nicht abschicken
-  if (!confirm("KVA freigeben? Danach kann nichts mehr geändert werden.")) return;
+  if (!confirm("KVA an den Kunden senden? Danach ist er gesperrt, bis der Kunde antwortet.")) return;
   await Promise.all(offeneSpeicherungen);
   ereignis.target.submit();   // jetzt abschicken
 });

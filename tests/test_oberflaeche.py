@@ -70,7 +70,7 @@ def test_freigeben_sperrt_die_seite(client, session):
 
     antwort = client.post(f"/meister/kva/{kva_id}/freigeben")
     assert antwort.status_code == 200
-    assert "Freigegeben" in antwort.text
+    assert "An den Kunden gesendet" in antwort.text
     assert "disabled" in antwort.text           # Felder sind gesperrt
     assert "freigeben-formular" not in antwort.text  # kein Freigeben-Knopf mehr
 
