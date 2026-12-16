@@ -191,6 +191,12 @@ def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
     return RedirectResponse(f"/meister/kva/{kva['id']}", status_code=303)
 
 
+def qr_svg(link: str) -> str:
+    """QR-Code fuer den Kundenlink als SVG (zum Abscannen mit der Handy-Kamera)."""
+    import segno
+    return segno.make(link, error="m").svg_inline(scale=5, border=2, dark="#111", light="#fff")
+
+
 # --- Seite 3: KVA bearbeiten ------------------------------------------------
 
 @router.get("/kva/{kva_id:int}")
@@ -219,12 +225,13 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
     summen = summen_berechnen(positionen, kva.mwst_prozent)
 
     # Baustein 4: Link, WhatsApp-Knopf, E-Mail (erst nach dem Freigeben)
-    link = text = wa_link = ""
+    link = text = wa_link = qr_code = ""
     if kva.kunden_token:
         link = kundenlink(request, kva.kunden_token)
         text = nachricht_an_kunden(kunde.name, fahrzeug.kennzeichen, summen["brutto_cent"],
                                    link, werkstatt.name)
         wa_link = whatsapp_link(kunde.telefon, text)
+        qr_code = qr_svg(link)
 
     return templates.TemplateResponse(request, "kva.html", {
         "kva": kva, "auftrag": auftrag, "fahrzeug": fahrzeug, "werkstatt": werkstatt,
@@ -232,7 +239,7 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
         "gesperrt": (kva.status != KVAStatus.ENTWURF or auftrag.status == Auftragsstatus.STORNIERT
                      or kva.geloescht_am is not None or auftrag.geloescht_am is not None),
         "im_papierkorb": kva.geloescht_am is not None or auftrag.geloescht_am is not None,
-        "link": link, "whatsapp_link": wa_link, "email_aktiv": email_aktiv(),
+        "link": link, "whatsapp_link": wa_link, "qr_code": qr_code, "email_aktiv": email_aktiv(),
         "meldung": meldung, "fehler": fehler,
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),

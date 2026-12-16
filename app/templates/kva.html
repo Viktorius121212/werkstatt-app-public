@@ -115,6 +115,11 @@
       <input id="kundenlink" value="{{ link }}" readonly>
       <button type="button" id="link-kopieren">Link kopieren</button>
     </div>
+    <details class="qr-kasten">
+      <summary>📱 QR-Code zum Abscannen (Kunde steht neben dir)</summary>
+      <p class="klein">Mit der Handy-Kamera auf den Code halten, dann öffnet sich der Kostenvoranschlag.</p>
+      <div class="qr">{{ qr_code | safe }}</div>
+    </details>
     <p>
       <a class="knopf whatsapp" href="{{ whatsapp_link }}" target="_blank" rel="noopener">Per WhatsApp schicken</a>
       <a class="knopf" href="{{ link }}" target="_blank" rel="noopener">So sieht es der Kunde</a>

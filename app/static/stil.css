@@ -350,3 +350,8 @@ input.haken { width: 26px; height: 26px; min-height: 0; accent-color: var(--akze
   .reiter a { padding: 10px 9px; }
 }
 @media (max-width: 420px) { .reiter .reiter-wort { display: none; } }
+
+/* QR-Code fuer den Kundenlink (immer schwarz auf weiss, auch im Carbon-Look) */
+.qr-kasten { margin: 10px 0; }
+.qr { display: inline-block; background: #fff; padding: 8px; border-radius: 10px; margin-top: 6px; }
+.qr svg { display: block; width: 220px; height: auto; }
