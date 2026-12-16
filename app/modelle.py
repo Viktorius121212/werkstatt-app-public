@@ -25,6 +25,13 @@ def jetzt() -> datetime:
     return datetime.now(timezone.utc)
 
 
+STANDARD_KVA_HINWEIS = ("Eventuelle, erst nach Demontage sichtbare Schäden sind nicht "
+                        "Bestandteil dieses Kostenvoranschlags.")
+STANDARD_AGB_HINWEIS = ("Ein eventueller Auftrag wird zu unseren allgemeinen "
+                        "Geschäftsbedingungen erteilt.")
+STANDARD_RECHNUNG_HINWEIS = "Vielen Dank für Ihren Auftrag! Wir wünschen allzeit gute Fahrt."
+
+
 class Werkstatt(SQLModel, table=True):
     """Eine Werkstatt = ein Kunde von uns (ein 'Mandant')."""
 
@@ -48,6 +55,17 @@ class Werkstatt(SQLModel, table=True):
     zahlungsziel_tage: int = 14
     # Die Nummer, die die NAECHSTE Rechnung bekommt (lueckenlos hochzaehlen)
     naechste_rechnungsnummer: int = 1
+
+    # --- Arbeitswerte (AW): viele Werkstaetten rechnen nicht in Stunden, sondern in AW ---
+    aw_preis_cent: int = 0           # Preis pro AW netto, z. B. 1582 = 15,82 EUR (0 = AW nicht benutzt)
+    aw_pro_stunde: int = 12          # 12 AW = 1 Stunde (1 AW = 5 Minuten)
+    arbeitseinheit: str = "Std"      # "Std" oder "AW": so schlaegt der KVA die Arbeitszeit vor
+
+    # --- Standardtexte unten auf KVA und Rechnung ---
+    kva_gueltig_tage: int = 14
+    kva_hinweis: str = STANDARD_KVA_HINWEIS
+    agb_hinweis: str = STANDARD_AGB_HINWEIS
+    rechnung_hinweis: str = STANDARD_RECHNUNG_HINWEIS
 
 
 class Kunde(SQLModel, table=True):
@@ -73,7 +91,8 @@ class Fahrzeug(SQLModel, table=True):
     marke: str
     modell: str
     fin: Optional[str] = None  # Fahrgestellnummer, nicht immer bekannt
-    km_stand: Optional[int] = None # Kilometerstand des Fahrzeugs
+    km_stand: Optional[int] = None  # Kilometerstand des Fahrzeugs
+    erstzulassung: Optional[date] = None
 
 
 class Auftragsstatus(str, Enum):
@@ -86,6 +105,7 @@ class Auftragsstatus(str, Enum):
     ABGELEHNT = "abgelehnt"          # Kunde hat den KVA abgelehnt
     ERLEDIGT = "erledigt"            # Arbeit ist gemacht
     ABGERECHNET = "abgerechnet"      # Rechnung ist raus
+    STORNIERT = "storniert"          # Auftrag abgebrochen (z. B. Kunde holt Auto ab)
 
 
 class Auftrag(SQLModel, table=True):
@@ -118,6 +138,7 @@ class Preisposition(SQLModel, table=True):
     art: Positionsart = Positionsart.TEIL
     preis_cent: int  # netto, pro Einheit
     einheit: str = "Stück"  # z. B. "Stück", "Satz", "Liter"
+    artikelnummer: Optional[str] = None  # z. B. Teilenummer vom Hersteller
     # Statt Loeschen auf "inaktiv" setzen: alte KVAs verweisen evtl. noch darauf
     aktiv: bool = True
 
@@ -186,6 +207,9 @@ class KVAPosition(SQLModel, table=True):
     einheit: str = "Stück"
     einzelpreis_cent: int      # netto, pro Einheit
     preisposition_id: Optional[int] = Field(default=None, foreign_key="preisposition.id")
+    artikelnummer: Optional[str] = None
+    # True = steht nicht in der Preisliste, der Meister muss den Preis noch eintragen
+    preis_fehlt: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +260,12 @@ class Nutzer(SQLModel, table=True):
     # NIE das Passwort selbst speichern, nur einen "Fingerabdruck" (Hash), siehe sicherheit.py
     passwort_hash: str
     aktiv: bool = True
+    # "chef" darf Preisliste und Einstellungen aendern, "mitarbeiter" nur ansehen
+    rolle: str = "mitarbeiter"
+    # Betreiber = du als Anbieter der App: sieht die Fehlerliste, taucht nicht bei "Zustaendig" auf
+    betreiber: bool = False
+    # Aussehen der App fuer diesen Nutzer: "werkhalle" (hell) oder "carbon" (dunkel)
+    aussehen: str = "werkhalle"
     erstellt_am: datetime = Field(default_factory=jetzt)
 
 
@@ -273,3 +303,19 @@ class KVAAnwesenheit(SQLModel, table=True):
     kva_id: int = Field(foreign_key="kostenvoranschlag.id", index=True)
     nutzer_id: int = Field(foreign_key="nutzer.id")
     zuletzt: datetime = Field(default_factory=jetzt)
+
+
+class Fehlerbericht(SQLModel, table=True):
+    """Ein technischer Fehler (KI nicht erreichbar, E-Mail kaputt, Programmfehler ...).
+
+    Werkstatt und Kunden sehen davon nur eine freundliche Meldung. Hier steht das
+    Technische, damit der Betreiber es unter /betreiber/fehler nachlesen kann.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    zeit: datetime = Field(default_factory=jetzt, index=True)
+    ort: str                          # z. B. "KI", "E-Mail", "GET /meister/kva/3"
+    meldung: str                      # kurz, eine Zeile
+    details: str = ""                 # z. B. der Traceback
+    werkstatt_id: Optional[int] = None
+    nutzer_id: Optional[int] = None

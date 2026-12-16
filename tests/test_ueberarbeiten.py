@@ -138,15 +138,15 @@ def test_texte_passen_zum_schritt(client, session):
     entwurf = client.post(f"/meister/auftraege/{auftrag.id}/kva", data={"befund": "x"})
     kva_id = str(entwurf.url).rstrip("/").split("/")[-1]
     assert "Entwurf" in entwurf.text and "An Kunden senden" in entwurf.text
-    assert "KI war nicht erreichbar" in entwurf.text
+    assert "ohne KI-Unterstützung" in entwurf.text
 
     gesendet = client.post(f"/meister/kva/{kva_id}/freigeben")
     assert "wartet auf Antwort" in gesendet.text
-    assert "KI war nicht erreichbar" not in gesendet.text   # nur im Entwurf wichtig
+    assert "ohne KI-Unterstützung" not in gesendet.text   # nur im Entwurf wichtig
     assert "Überarbeiten" not in gesendet.text
     assert session.get(Auftrag, auftrag.id).status == Auftragsstatus.GESENDET
 
     # Auftragsseite: kein zweiter "KVA erstellen"-Knopf mehr, nur aufklappbar
     seite = client.get(f"/meister/auftraege/{auftrag.id}").text
-    assert ">KVA erstellen<" not in seite
+    assert ">Kostenvoranschlag erstellen<" not in seite
     assert "Weiteren KVA erstellen" in seite

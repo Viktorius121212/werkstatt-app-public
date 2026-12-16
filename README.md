@@ -7,6 +7,7 @@ Auftrag → Befund → KI-Kostenvoranschlag → Freigabe durch Kunden → Rechnu
 (Freigeben/Ablehnen, WhatsApp, E-Mail), Rechnung als PDF, Login, Server-Paket (Docker).
 
 Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
+Vorfuehren auf dem Laptop (auch Handy im WLAN): siehe [docs/DEMO-ANLEITUNG.md](docs/DEMO-ANLEITUNG.md).
 
 ## Was liegt wo?
 
@@ -25,9 +26,11 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
 | `app/rechnung.py` | Baustein 5: Rechnung mit fortlaufender Nummer, PDF mit allen Pflichtangaben. |
 | `app/routen_rechnung.py` | Baustein 5: Rechnung erstellen, Liste, PDF-Download. |
 | `app/routen_verwaltung.py` | Neuer Auftrag, Kunde/Fahrzeug bearbeiten, Preisliste, Einstellungen (Stammdaten). |
+| `app/fehlerprotokoll.py` | Technische Fehler aufschreiben (statt sie Werkstatt/Kunden zu zeigen). |
+| `app/routen_betreiber.py` | `/betreiber/fehler`: Fehlerprotokoll, nur fuer dich als Betreiber. |
 | `app/vorlagen.py` | Gemeinsame Helfer fuer alle HTML-Seiten (Euro-Format, deutsche Uhrzeit). |
 | `app/templates/` | HTML-Schablonen (Jinja2) fuer die Seiten: Auftragsliste, Auftrag, KVA. |
-| `app/static/` | `stil.css` (Aussehen) und `kva.js` (Summen sofort rechnen, speichern). |
+| `app/static/` | `stil.css` (Aussehen hell/Carbon), `app.js` (Mikrofon, Live-Aktualisierung, Ladeanzeige), `kva.js` (Summen sofort rechnen, speichern), Schrift Barlow. |
 | `app/anmeldung.py` | Baustein 6: Login, Abmelden, "wer ist angemeldet, welche Werkstatt?". |
 | `app/sicherheit.py` | Baustein 6: Passwoerter nur als Hash speichern, Login-Cookie. |
 | `app/verwaltung.py` | Im Terminal: Werkstatt/Nutzer anlegen, Passwort aendern. |
@@ -50,8 +53,9 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    python -m app.beispieldaten
    ```
-   Am Ende stehen zwei Test-Logins (Passwort jeweils `werkstatt123`):
-   Hans `meister@musterwerkstatt.de` und Tom `tom@musterwerkstatt.de`.
+   Am Ende stehen die Test-Logins (Passwort jeweils `werkstatt123`):
+   Hans (Chef) `meister@musterwerkstatt.de`, Tom (Mitarbeiter) `tom@musterwerkstatt.de`
+   und der Betreiber `betreiber@werkstatt-app.local` (sieht das Fehlerprotokoll).
 5. **App starten:**
    ```
    python -m uvicorn app.main:app --reload
@@ -65,7 +69,7 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
    ```
    pytest
    ```
-   Am Ende sollte `82 passed` stehen.
+   Am Ende sollte `105 passed` stehen.
 
 ## Wissenswert
 
@@ -78,6 +82,11 @@ Server einrichten: siehe [docs/SERVER-ANLEITUNG.md](docs/SERVER-ANLEITUNG.md).
 - **Fuer Entwickler:** Nach einer Aenderung in `app/modelle.py` eine neue Migration erzeugen:
   `alembic revision --autogenerate -m "Was geaendert wurde"`.
 - **Weitere Werkstatt / Nutzer anlegen:** `python -m app.verwaltung werkstatt` (Hilfe: `python -m app.verwaltung`).
+- **Rollen:** Der Chef darf Preisliste und Einstellungen aendern, Mitarbeiter nur ansehen.
+  Aendern mit `python -m app.verwaltung rolle`.
+- **Betreiber (du):** `python -m app.verwaltung betreiber` → im Menue erscheint „Fehlerprotokoll“.
+  Ist E-Mail eingerichtet und `BETREIBER_EMAIL` gesetzt, kommt bei Fehlern zusaetzlich eine E-Mail.
+- **Aussehen:** Jeder waehlt unter Einstellungen selbst: Hell (Werkhalle), Dunkel (Carbon) oder Automatisch.
 
 ## KI einstellen (Baustein 2)
 
@@ -87,8 +96,10 @@ Andere Werte in PowerShell vor dem Start setzen:
 $env:KI_MODELL = "name-wie-in-bionic-angezeigt"
 $env:KI_URL = "http://localhost:1235/v1"
 $env:KI_AKTIV = "0"     # KI aus -> nur Stichwortsuche
+$env:KI_TIMEOUT = "300" # so viele Sekunden auf die KI warten (Standard 240)
 ```
-Laeuft keine KI, wird automatisch die Stichwortsuche benutzt (`quelle: "ohne_ki"`).
+Laeuft keine KI, wird automatisch die Stichwortsuche benutzt (`quelle: "ohne_ki"`). Die Werkstatt
+sieht dann „Vorschlag ohne KI-Unterstuetzung erstellt“ und den Knopf „Nochmal mit KI erstellen“.
 
 ## E-Mail (Baustein 4)
 

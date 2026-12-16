@@ -13,12 +13,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import update
 from sqlmodel import Session, SQLModel, select
 
+from app import fehlerprotokoll
 from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer, anzeigename
 from app.datenbank import hole_session
-from app.ki import hole_ki
+from app.ki import KI_AKTIV, KI_TIMEOUT_SEKUNDEN, hole_ki
 from app.kundenlink import jetzt, token_erzeugen
-from app.kva import (entwurf_aus_vorschlag, kva_ueberarbeiten, positionen_holen,
-                     summen_berechnen)
+from app.kva import (entwurf_aus_vorschlag, kva_ueberarbeiten, positionen_aus_vorschlag,
+                     positionen_holen, summen_berechnen)
 from app.modelle import (Auftrag, AuftragAnwesenheit, Auftragsstatus, Kostenvoranschlag, KVAPosition,
                          KundenEntscheidung, KVAAnwesenheit, KVAStatus, Nutzer, Positionsart,
                          Preisposition, Werkstatt)
@@ -39,6 +40,7 @@ class PositionNeu(SQLModel):
     menge: float = 1
     einheit: str = "Stück"
     einzelpreis_cent: int
+    artikelnummer: Optional[str] = None
 
 
 class PositionAenderung(SQLModel):
@@ -47,6 +49,7 @@ class PositionAenderung(SQLModel):
     menge: Optional[float] = None
     einheit: Optional[str] = None
     einzelpreis_cent: Optional[int] = None
+    artikelnummer: Optional[str] = None
 
 
 # --- Hilfsfunktionen --------------------------------------------------------
@@ -103,7 +106,8 @@ def nur_im_entwurf(kva: Kostenvoranschlag) -> None:
 
 # --- Die Schalter -----------------------------------------------------------
 
-KVA_SPERRE_MINUTEN = 3  # laenger denkt keine KI; danach gilt die Sperre als vergessen
+# So lange darf die KI hoechstens brauchen (+1 Minute Puffer); danach gilt die Sperre als vergessen
+KVA_SPERRE_MINUTEN = KI_TIMEOUT_SEKUNDEN // 60 + 2
 
 
 class KVAGibtEsSchon(HTTPException):
@@ -176,6 +180,8 @@ def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
     auftrag = session.get(Auftrag, auftrag_id)
     if auftrag is None or auftrag.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "Auftrag nicht gefunden")
+    if auftrag.status == Auftragsstatus.STORNIERT:
+        raise HTTPException(409, "Der Auftrag ist storniert.")
     befund = eingabe.befund or auftrag.befund
     if not befund.strip():
         raise HTTPException(400, "Befund ist leer")
@@ -200,6 +206,7 @@ def kva_mit_sperre_erzeugen(session: Session, auftrag: Auftrag, befund: str, ki)
                                     Preisposition.aktiv == True)  # noqa: E712 (nur aktive Preise)
     ).all()
     vorschlag, quelle = ki(auftrag.befund, preisliste)
+    fehlerprotokoll.speichern(session, auftrag.werkstatt_id)  # falls die KI nicht wollte
 
     kva = entwurf_aus_vorschlag(session, auftrag, vorschlag, quelle)
     auftrag.status = Auftragsstatus.KVA_ERSTELLT
@@ -244,6 +251,8 @@ def position_aendern(kva_id: int, position_id: int, aenderung: PositionAenderung
     # exclude_unset: nur die Felder, die wirklich mitgeschickt wurden
     for feld, wert in aenderung.model_dump(exclude_unset=True).items():
         setattr(position, feld, wert)
+    if aenderung.einzelpreis_cent:  # Preis eingetragen -> fehlt nicht mehr
+        position.preis_fehlt = False
     session.add(position)
     session.commit()
     return kva_anzeigen(session, kva)
@@ -277,10 +286,18 @@ def kva_freigeben(kva_id: int, stand: Optional[int] = None,
     """
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
+    positionen = positionen_holen(session, kva.id)
+    if not positionen:
+        raise HTTPException(409, "Der Kostenvoranschlag hat noch keine Zeilen.")
+    ohne_preis = [p.bezeichnung for p in positionen if p.preis_fehlt]
+    if ohne_preis:
+        raise HTTPException(409, "Bitte erst den Preis eintragen bei: " + ", ".join(ohne_preis))
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    if auftrag.status == Auftragsstatus.STORNIERT:
+        raise HTTPException(409, "Der Auftrag ist storniert.")
     stand_hochzaehlen(session, kva, stand, nutzer)
     kva.status = KVAStatus.FREIGEGEBEN
     kva.kunden_token = token_erzeugen()
-    auftrag = session.get(Auftrag, kva.auftrag_id)
     auftrag.status = Auftragsstatus.GESENDET
     session.add(auftrag)
     session.add(kva)
@@ -306,6 +323,88 @@ def kva_ueberarbeiten_schalter(kva_id: int, session: Session = Depends(hole_sess
         raise HTTPException(409, "Überarbeiten geht nur, wenn der Kunde abgelehnt hat")
     neu = kva_ueberarbeiten(session, alt)
     return kva_anzeigen(session, neu)
+
+
+def entwurf_loeschen(session: Session, kva: Kostenvoranschlag) -> int:
+    """Loescht einen Entwurf (nur solange er nie beim Kunden war). Gibt die Auftrags-Nr. zurueck.
+
+    War es die Ueberarbeitung eines abgelehnten KVA, gilt danach wieder der alte
+    (und der Auftrag steht wieder auf "abgelehnt").
+    """
+    nur_im_entwurf(kva)
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    for p in positionen_holen(session, kva.id):
+        session.delete(p)
+    for a in session.exec(select(KVAAnwesenheit).where(KVAAnwesenheit.kva_id == kva.id)).all():
+        session.delete(a)
+    if kva.vorgaenger_id:
+        alt = session.get(Kostenvoranschlag, kva.vorgaenger_id)
+        alt.ersetzt_durch_id = None
+        session.add(alt)
+    session.flush()
+    session.delete(kva)
+    session.flush()
+    auftrag.status = auftragsstatus_nach_kvas(session, auftrag)
+    session.add(auftrag)
+    session.commit()
+    return auftrag.id
+
+
+def auftragsstatus_nach_kvas(session: Session, auftrag: Auftrag) -> Auftragsstatus:
+    """Welcher Status passt zum Auftrag, wenn man nur auf seine (verbliebenen) KVAs schaut?"""
+    aktuell = session.exec(select(Kostenvoranschlag).where(
+        Kostenvoranschlag.auftrag_id == auftrag.id, Kostenvoranschlag.ersetzt_durch_id == None)  # noqa: E711
+        .order_by(Kostenvoranschlag.id.desc())).first()
+    if aktuell is None:
+        return Auftragsstatus.OFFEN
+    if aktuell.status == KVAStatus.ENTWURF:
+        return Auftragsstatus.KVA_ERSTELLT
+    if aktuell.kunde_entscheidung == KundenEntscheidung.ANGENOMMEN:
+        return Auftragsstatus.FREIGEGEBEN
+    if aktuell.kunde_entscheidung == KundenEntscheidung.ABGELEHNT:
+        return Auftragsstatus.ABGELEHNT
+    return Auftragsstatus.GESENDET
+
+
+@router.delete("/kva/{kva_id}")
+def kva_loeschen(kva_id: int, session: Session = Depends(hole_session),
+                 werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Entwurf loeschen. Gesendete KVAs bleiben (der Kunde hat sie ja gesehen)."""
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    return {"auftrag_id": entwurf_loeschen(session, kva)}
+
+
+def neu_mit_ki(session: Session, kva: Kostenvoranschlag, ki, nutzer: Nutzer) -> bool:
+    """Den Entwurf noch einmal mit KI erstellen (wenn die KI vorher nicht erreichbar war).
+
+    Klappt es, werden die Zeilen ersetzt. Klappt es wieder nicht, bleibt alles, wie es war.
+    Gibt True zurueck, wenn die KI diesmal geantwortet hat.
+    """
+    nur_im_entwurf(kva)
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    kva_sperre_holen(session, auftrag, nutzer)
+    try:
+        preisliste = session.exec(
+            select(Preisposition).where(Preisposition.werkstatt_id == kva.werkstatt_id,
+                                        Preisposition.aktiv == True)  # noqa: E712
+        ).all()
+        vorschlag, quelle = ki(auftrag.befund, preisliste)
+        fehlerprotokoll.speichern(session, kva.werkstatt_id, nutzer.id)
+        if quelle != "ki":
+            return False
+        session.refresh(kva)
+        nur_im_entwurf(kva)  # inzwischen von jemand anders gesendet?
+        stand_hochzaehlen(session, kva, None, nutzer)
+        for p in positionen_holen(session, kva.id):
+            session.delete(p)
+        werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+        session.add_all(positionen_aus_vorschlag(session, werkstatt, kva.id, vorschlag))
+        kva.quelle = "ki"
+        session.add(kva)
+        session.commit()
+        return True
+    finally:
+        kva_sperre_loesen(session, auftrag.id)
 
 
 # --- Wer hat den KVA gerade offen? -------------------------------------------------

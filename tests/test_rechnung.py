@@ -126,7 +126,7 @@ def test_neuer_auftrag_und_bekanntes_kennzeichen(client, session):
     })
     assert antwort.status_code == 200
     assert "HB-AB 99" in antwort.text
-    assert "12000 km" in antwort.text
+    assert "12.000 km" in antwort.text
 
     # Gleiches Kennzeichen anders geschrieben -> gleiches Fahrzeug, kein neuer Kunde
     kunden_vorher = len(session.exec(Kunde.__table__.select()).all())

@@ -163,11 +163,11 @@ def test_waehrend_die_ki_denkt_wartet_der_zweite(client, session, werkstatt):
     session.commit()
 
     antwort = tom.post(f"/meister/auftraege/{auftrag.id}/kva", data={"befund": "Bremsen"})
-    assert "<b>meister@test.de</b> erstellt gerade einen KVA" in antwort.text
+    assert "<b>meister@test.de</b> erstellt gerade einen" in antwort.text
     assert session.exec(select(Kostenvoranschlag)).all() == []
 
     seite = tom.get(f"/meister/auftraege/{auftrag.id}").text
-    assert "<b>meister@test.de</b> erstellt gerade einen KVA" in seite
+    assert "<b>meister@test.de</b> erstellt gerade einen" in seite
 
     # Nach 3 Minuten gilt das Schild als vergessen (z. B. Browser abgestuerzt)
     auftrag.kva_in_arbeit_seit = datetime.now(timezone.utc) - timedelta(minutes=10)

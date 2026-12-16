@@ -5,14 +5,15 @@
   <label>Marke<input name="marke" value="{{ fahrzeug.marke if fahrzeug else '' }}"></label>
   <label>Modell<input name="modell" value="{{ fahrzeug.modell if fahrzeug else '' }}"></label>
   <label>Kilometerstand<input name="km_stand" inputmode="numeric" value="{{ fahrzeug.km_stand if fahrzeug and fahrzeug.km_stand is not none else '' }}"></label>
-  <label>FIN (Fahrgestellnummer)<input name="fin" value="{{ fahrzeug.fin or '' if fahrzeug else '' }}"></label>
+  <label>FIN (Fahrgestellnummer)<input name="fin" value="{{ fahrzeug.fin or '' if fahrzeug else '' }}" autocapitalize="characters"></label>
+  <label>Erstzulassung<input name="erstzulassung" type="date" value="{{ fahrzeug.erstzulassung.isoformat() if fahrzeug and fahrzeug.erstzulassung else '' }}"></label>
 </div>
 <h3>Kunde</h3>
 <div class="raster">
   <label>Name *<input name="kunde_name" required value="{{ kunde.name if kunde else '' }}"></label>
   <label>Telefon (für WhatsApp)<input name="kunde_telefon" type="tel" value="{{ kunde.telefon or '' if kunde else '' }}"></label>
   <label>E-Mail<input name="kunde_email" type="email" value="{{ kunde.email or '' if kunde else '' }}"></label>
-  <label>Straße und Nr. (für Rechnung)<input name="kunde_strasse" value="{{ kunde.strasse or '' if kunde else '' }}"></label>
+  <label>Straße und Nr. (für KVA und Rechnung)<input name="kunde_strasse" value="{{ kunde.strasse or '' if kunde else '' }}"></label>
   <label>PLZ<input name="kunde_plz" inputmode="numeric" value="{{ kunde.plz or '' if kunde else '' }}"></label>
   <label>Ort<input name="kunde_ort" value="{{ kunde.ort or '' if kunde else '' }}"></label>
 </div>

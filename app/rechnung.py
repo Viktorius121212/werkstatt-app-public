@@ -15,7 +15,7 @@ Pflichtangaben einer Rechnung (§ 14 Abs. 4 UStG), die hier draufstehen:
   - Netto, Steuersatz, Steuerbetrag, Brutto
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
@@ -31,7 +31,7 @@ from sqlmodel import Session, select
 
 from app.kva import positionen_holen, summen_berechnen, zeilensumme_cent
 from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug, Kostenvoranschlag, Kunde,
-                         KundenEntscheidung, Rechnung, Werkstatt)
+                         KundenEntscheidung, Nutzer, Rechnung, Werkstatt)
 
 
 class RechnungFehler(Exception):
@@ -88,6 +88,8 @@ def rechnung_erstellen(session: Session, kva: Kostenvoranschlag,
 
     werkstatt = session.get(Werkstatt, kva.werkstatt_id)
     auftrag = session.get(Auftrag, kva.auftrag_id)
+    if auftrag.status == Auftragsstatus.STORNIERT:
+        raise RechnungFehler("Der Auftrag ist storniert.")
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
 
@@ -105,7 +107,8 @@ def rechnung_erstellen(session: Session, kva: Kostenvoranschlag,
         kunde_name=kunde.name, mwst_prozent=kva.mwst_prozent, pdf=b"",
         **summen,
     )
-    rechnung.pdf = rechnung_als_pdf(rechnung, werkstatt, kunde, fahrzeug, positionen)
+    rechnung.pdf = rechnung_als_pdf(rechnung, werkstatt, kunde, fahrzeug, positionen,
+                                    bedient_von_name(session, auftrag))
 
     auftrag.status = Auftragsstatus.ABGERECHNET
     session.add_all([rechnung, auftrag])
@@ -140,30 +143,90 @@ def naechste_nummer_ziehen(session: Session, werkstatt_id: int) -> int:
 
 
 def rechnung_als_pdf(rechnung: Rechnung, werkstatt: Werkstatt, kunde: Kunde,
-                     fahrzeug: Fahrzeug, positionen) -> bytes:
-    """Baut das PDF (A4) und gibt es als Bytes zurueck."""
+                     fahrzeug: Fahrzeug, positionen, bedient_von: str = "") -> bytes:
+    """Baut das Rechnungs-PDF (A4) und gibt es als Bytes zurueck."""
+    faellig = rechnung.rechnungsdatum + timedelta(days=werkstatt.zahlungsziel_tage)
+    zahlung = (f"Bitte überweisen Sie den Gesamtbetrag von <b>{euro(rechnung.brutto_cent)}</b> "
+               f"bis zum <b>{datum(faellig)}</b>")
+    if werkstatt.iban:
+        zahlung += f" auf das Konto IBAN {x(werkstatt.iban)}"
+    zahlung += f" unter Angabe der Rechnungsnummer {rechnung.rechnungsnummer}."
+    schluss = [zahlung]
+    if werkstatt.rechnung_hinweis:
+        schluss.append(x(werkstatt.rechnung_hinweis))
+    return beleg_als_pdf(
+        titel=f"Rechnung Nr. {rechnung.rechnungsnummer}",
+        daten=[("Rechnungsdatum:", datum(rechnung.rechnungsdatum)),
+               ("Leistungsdatum:", datum(rechnung.leistungsdatum))],
+        werkstatt=werkstatt, kunde=kunde, fahrzeug=fahrzeug, positionen=positionen,
+        summen={"netto_cent": rechnung.netto_cent, "mwst_cent": rechnung.mwst_cent,
+                "brutto_cent": rechnung.brutto_cent},
+        mwst_prozent=rechnung.mwst_prozent, schluss=schluss, bedient_von=bedient_von,
+    )
+
+
+def kva_als_pdf(kva: Kostenvoranschlag, werkstatt: Werkstatt, kunde: Kunde, fahrzeug: Fahrzeug,
+                positionen, bedient_von: str = "") -> bytes:
+    """Der Kostenvoranschlag als PDF - zum Ausdrucken oder fuer den Kunden."""
+    erstellt = kva.erstellt_am if kva.erstellt_am.tzinfo else kva.erstellt_am.replace(tzinfo=timezone.utc)
+    erstellt = erstellt.astimezone(ZoneInfo("Europe/Berlin")).date()
+    daten = [("Datum:", datum(erstellt))]
+    if werkstatt.kva_gueltig_tage:
+        daten.append(("Gültig bis:", datum(erstellt + timedelta(days=werkstatt.kva_gueltig_tage))))
+    schluss = []
+    if werkstatt.kva_gueltig_tage:
+        schluss.append(f"Dieser Kostenvoranschlag ist {werkstatt.kva_gueltig_tage} Tage "
+                       "nach Erstellung gültig.")
+    for text in [werkstatt.kva_hinweis, werkstatt.agb_hinweis]:
+        if text:
+            schluss.append(x(text))
+    titel = f"Kostenvoranschlag Nr. KV-{kva.id:05d}"
+    if kva.version > 1:
+        titel += f" (Version {kva.version})"
+    return beleg_als_pdf(titel=titel, daten=daten, werkstatt=werkstatt, kunde=kunde,
+                         fahrzeug=fahrzeug, positionen=positionen,
+                         summen=summen_berechnen(positionen, kva.mwst_prozent),
+                         mwst_prozent=kva.mwst_prozent, schluss=schluss, bedient_von=bedient_von)
+
+
+def beleg_als_pdf(titel: str, daten: list, werkstatt: Werkstatt, kunde: Kunde,
+                  fahrzeug: Fahrzeug, positionen, summen: dict, mwst_prozent: int,
+                  schluss: list[str], bedient_von: str = "") -> bytes:
+    """Gemeinsamer Aufbau fuer Rechnung UND Kostenvoranschlag (A4).
+
+    Kopf: links Kundenadresse (passt ins Fensterkuvert), rechts die Werkstatt.
+    Dann Titel, Daten, Fahrzeug (Kennzeichen, FIN, Erstzulassung, km), die Positionen
+    mit Artikelnummer, Summen, Schlusstexte und "Es bediente Sie".
+    """
     puffer = BytesIO()
     dokument = SimpleDocTemplate(
         puffer, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
-        topMargin=18 * mm, bottomMargin=30 * mm,
-        title=f"Rechnung {rechnung.rechnungsnummer}", author=werkstatt.name,
+        topMargin=18 * mm, bottomMargin=30 * mm, title=titel, author=werkstatt.name,
     )
     stile = getSampleStyleSheet()
     normal = stile["Normal"]
-    klein = stile["Normal"].clone("klein", fontSize=8, leading=10, textColor=colors.grey)
-    titel = stile["Heading1"]
+    klein = normal.clone("klein", fontSize=8, leading=10)
+    ueberschrift = stile["Heading1"]
     rechts = normal.clone("rechts", alignment=2)
 
     teile = []
 
     # --- Kopf: links Kunde, rechts Werkstatt ---------------------------------
-    absender = x(f"{werkstatt.name} · {werkstatt.strasse} · {werkstatt.plz} {werkstatt.ort}")
-    kunde_block = (f"<font size=7 color=grey>{absender}</font><br/><br/>"
-                   f"{x(kunde.name)}<br/>{x(kunde.strasse)}<br/>{x(kunde.plz)} {x(kunde.ort)}")
+    absender = x(" · ".join(t for t in [werkstatt.name, werkstatt.strasse,
+                                         f"{werkstatt.plz or ''} {werkstatt.ort or ''}".strip()] if t))
+    adresse = [x(kunde.name)]
+    if kunde.strasse:
+        adresse.append(x(kunde.strasse))
+    if kunde.plz or kunde.ort:
+        adresse.append(x(f"{kunde.plz or ''} {kunde.ort or ''}".strip()))
+    kunde_block = f"<font size=7 color=grey>{absender}</font><br/><br/>" + "<br/>".join(adresse)
     werkstatt_zeilen = [f"<b>{x(werkstatt.name)}</b>"]
     if werkstatt.inhaber:
         werkstatt_zeilen.append(x(werkstatt.inhaber))
-    werkstatt_zeilen += [x(werkstatt.strasse), x(f"{werkstatt.plz} {werkstatt.ort}")]
+    if werkstatt.strasse:
+        werkstatt_zeilen.append(x(werkstatt.strasse))
+    if werkstatt.plz or werkstatt.ort:
+        werkstatt_zeilen.append(x(f"{werkstatt.plz or ''} {werkstatt.ort or ''}".strip()))
     if werkstatt.telefon:
         werkstatt_zeilen.append(x(f"Tel. {werkstatt.telefon}"))
     werkstatt_zeilen.append(x(werkstatt.email))
@@ -171,58 +234,59 @@ def rechnung_als_pdf(rechnung: Rechnung, werkstatt: Werkstatt, kunde: Kunde,
                    Paragraph("<br/>".join(werkstatt_zeilen), rechts)]],
                  colWidths=[95 * mm, 75 * mm])
     kopf.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    teile += [kopf, Spacer(1, 14 * mm)]
+    teile += [kopf, Spacer(1, 12 * mm)]
 
-    # --- Titel und Daten ------------------------------------------------------
-    teile.append(Paragraph(f"Rechnung Nr. {rechnung.rechnungsnummer}", titel))
-    fahrzeug_text = f"{fahrzeug.kennzeichen} · {fahrzeug.marke} {fahrzeug.modell}"
+    # --- Titel, Daten und Fahrzeug ------------------------------------------------
+    teile.append(Paragraph(x(titel), ueberschrift))
+    zeilen = [[a, b] for a, b in daten]
+    zeilen.append(["Kennzeichen:", x(fahrzeug.kennzeichen)])
+    typ = f"{fahrzeug.marke} {fahrzeug.modell}".strip()
+    if typ:
+        zeilen.append(["Fahrzeug:", Paragraph(x(typ), normal)])
     if fahrzeug.fin:
-        fahrzeug_text += f" · FIN {fahrzeug.fin}"
+        zeilen.append(["Fahrgestellnr.:", x(fahrzeug.fin)])
+    if fahrzeug.erstzulassung:
+        zeilen.append(["Erstzulassung:", datum(fahrzeug.erstzulassung)])
     if fahrzeug.km_stand is not None:
-        fahrzeug_text += f" · {fahrzeug.km_stand} km"
-    angaben = Table([
-        ["Rechnungsdatum:", datum(rechnung.rechnungsdatum)],
-        ["Leistungsdatum:", datum(rechnung.leistungsdatum)],
-        ["Fahrzeug:", Paragraph(x(fahrzeug_text), normal)],
-    ], colWidths=[35 * mm, 135 * mm])
-    angaben.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        zeilen.append(["km-Stand:", f"{fahrzeug.km_stand:,}".replace(",", ".")])
+    angaben = Table(zeilen, colWidths=[35 * mm, 135 * mm])
+    angaben.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 1)]))
     teile += [angaben, Spacer(1, 8 * mm)]
 
     # --- Positionen -------------------------------------------------------------
-    zeilen = [["Pos.", "Bezeichnung", "Menge", "Einzelpreis", "Gesamt"]]
+    zeilen = [["Pos.", "Art.-Nr.", "Bezeichnung", "Menge", "Einzelpreis", "Gesamt"]]
     for nr, p in enumerate(positionen, start=1):
-        zeilen.append([str(nr), Paragraph(x(p.bezeichnung), normal),
+        zeilen.append([str(nr), Paragraph(x(p.artikelnummer or ""), klein),
+                       Paragraph(x(p.bezeichnung), normal),
                        f"{menge_text(p.menge)} {p.einheit}",
                        euro(p.einzelpreis_cent), euro(zeilensumme_cent(p))])
     zeilen += [
-        ["", "Summe netto", "", "", euro(rechnung.netto_cent)],
-        ["", f"zzgl. {rechnung.mwst_prozent} % MwSt.", "", "", euro(rechnung.mwst_cent)],
-        ["", "Gesamtbetrag", "", "", euro(rechnung.brutto_cent)],
+        ["", "", "Summe netto", "", "", euro(summen["netto_cent"])],
+        ["", "", f"zzgl. {mwst_prozent} % MwSt.", "", "", euro(summen["mwst_cent"])],
+        ["", "", "Gesamtbetrag", "", "", euro(summen["brutto_cent"])],
     ]
-    tabelle = Table(zeilen, colWidths=[12 * mm, 78 * mm, 25 * mm, 27 * mm, 28 * mm],
+    tabelle = Table(zeilen, colWidths=[10 * mm, 24 * mm, 62 * mm, 22 * mm, 25 * mm, 27 * mm],
                     repeatRows=1)
     letzte = len(zeilen) - 1
     tabelle.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8ecf1")),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (3, 0), (-1, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.grey),
         ("LINEABOVE", (0, letzte - 2), (-1, letzte - 2), 0.5, colors.grey),
         ("LINEABOVE", (0, letzte), (-1, letzte), 1, colors.black),
         ("FONTNAME", (0, letzte), (-1, letzte), "Helvetica-Bold"),
     ]))
-    teile += [tabelle, Spacer(1, 10 * mm)]
+    teile += [tabelle, Spacer(1, 8 * mm)]
 
-    # --- Zahlungshinweis --------------------------------------------------------
-    faellig = rechnung.rechnungsdatum + timedelta(days=werkstatt.zahlungsziel_tage)
-    zahlung = (f"Bitte überweisen Sie den Gesamtbetrag von <b>{euro(rechnung.brutto_cent)}</b> "
-               f"bis zum <b>{datum(faellig)}</b>")
-    if werkstatt.iban:
-        zahlung += f" auf das Konto IBAN {x(werkstatt.iban)}"
-    zahlung += f" unter Angabe der Rechnungsnummer {rechnung.rechnungsnummer}."
-    teile += [Paragraph(zahlung, normal), Spacer(1, 4 * mm),
-              Paragraph("Vielen Dank für Ihren Auftrag!", normal)]
+    # --- Schlusstexte und "Es bediente Sie" -------------------------------------------
+    for absatz in schluss:
+        teile += [Paragraph(absatz, normal), Spacer(1, 2 * mm)]
+    if bedient_von:
+        teile += [Spacer(1, 4 * mm), Paragraph(f"Es bediente Sie: {x(bedient_von)}", normal)]
 
     # --- Fusszeile auf jeder Seite (Steuer- und Bankdaten) -------------------------
     fuss = [werkstatt.name]
@@ -230,8 +294,8 @@ def rechnung_als_pdf(rechnung: Rechnung, werkstatt: Werkstatt, kunde: Kunde,
         fuss.append(f"Steuernr. {werkstatt.steuernummer}")
     if werkstatt.ust_id:
         fuss.append(f"USt-IdNr. {werkstatt.ust_id}")
-    bank = " · ".join(x for x in [werkstatt.bank, werkstatt.iban and f"IBAN {werkstatt.iban}",
-                                  werkstatt.bic and f"BIC {werkstatt.bic}"] if x)
+    bank = " · ".join(t for t in [werkstatt.bank, werkstatt.iban and f"IBAN {werkstatt.iban}",
+                                  werkstatt.bic and f"BIC {werkstatt.bic}"] if t)
 
     def fusszeile(leinwand, doc):
         leinwand.saveState()
@@ -245,3 +309,11 @@ def rechnung_als_pdf(rechnung: Rechnung, werkstatt: Werkstatt, kunde: Kunde,
 
     dokument.build(teile, onFirstPage=fusszeile, onLaterPages=fusszeile)
     return puffer.getvalue()
+
+
+def bedient_von_name(session: Session, auftrag: Auftrag) -> str:
+    """Name des Zustaendigen fuer "Es bediente Sie: ..." (leer, wenn niemand)."""
+    if not auftrag.zustaendig_id:
+        return ""
+    nutzer = session.get(Nutzer, auftrag.zustaendig_id)
+    return (nutzer.name or "") if nutzer else ""

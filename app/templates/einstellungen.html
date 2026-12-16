@@ -2,11 +2,33 @@
 {% block titel %}Einstellungen{% endblock %}
 
 {% block inhalt %}
-<h1>Einstellungen der Werkstatt</h1>
+<h1>Einstellungen</h1>
 {% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
-<p class="klein">Diese Angaben stehen auf der Rechnung und auf der Kundenseite. Mit * markiert = Pflicht für Rechnungen.</p>
+
+{# Aussehen: darf jeder fuer sich selbst waehlen #}
+<form method="post" action="/meister/aussehen" class="karte">
+  <h3>Aussehen (nur für dich, {{ ich.name or ich.email }})</h3>
+  <div class="aussehen-wahl">
+    {% for wert, name in aussehen_auswahl.items() %}
+      <label>
+        <input type="radio" name="aussehen" value="{{ wert }}" {% if ich.aussehen == wert %}checked{% endif %}
+               onchange="this.form.submit()">
+        <span class="probe probe-{{ wert }}"><span class="bild{% if wert == 'carbon' %} carbon-gewebe{% endif %}"></span><span class="name">{{ name }}</span></span>
+      </label>
+    {% endfor %}
+  </div>
+  <p class="klein">„Automatisch“ wechselt mit dem Dunkelmodus von Handy oder PC.</p>
+  <noscript><button type="submit">Aussehen speichern</button></noscript>
+</form>
+
+<h2>Werkstatt</h2>
+{% if not darf_aendern %}
+  <div class="hinweis info">Diese Angaben kann nur der Chef ändern. Du kannst sie ansehen.</div>
+{% endif %}
+<p class="klein">Diese Angaben stehen auf KVA, Rechnung und Kundenseite. Mit * markiert = Pflicht für Rechnungen.</p>
 
 <form method="post" action="/meister/einstellungen" class="karte">
+  <fieldset {% if not darf_aendern %}disabled{% endif %} style="border:0;padding:0;margin:0">
   <h3>Werkstatt</h3>
   <div class="raster">
     <label>Name der Werkstatt *<input name="name" value="{{ werkstatt.name }}" required></label>
@@ -33,7 +55,29 @@
     <label>Stundensatz € netto<input name="stundensatz" value="{{ werkstatt.stundensatz_cent | euro_ohne_zeichen }}" inputmode="decimal" required></label>
     <label>Zahlungsziel in Tagen<input name="zahlungsziel_tage" type="number" min="0" value="{{ werkstatt.zahlungsziel_tage }}"></label>
   </div>
+  <h3>Arbeitswerte (AW)</h3>
+  <p class="klein">Viele Werkstätten rechnen Arbeit in Arbeitswerten statt Stunden ab. Leer lassen, wenn ihr nur Stunden nutzt.</p>
+  <div class="raster">
+    <label>Preis pro AW € netto<input name="aw_preis" value="{{ werkstatt.aw_preis_cent | euro_ohne_zeichen if werkstatt.aw_preis_cent else '' }}" inputmode="decimal" placeholder="z. B. 15,82"></label>
+    <label>AW pro Stunde<input name="aw_pro_stunde" type="number" min="1" max="100" value="{{ werkstatt.aw_pro_stunde }}"></label>
+    <label>Arbeitszeit im KVA vorschlagen in
+      <select name="arbeitseinheit">
+        <option value="Std" {% if werkstatt.arbeitseinheit != "AW" %}selected{% endif %}>Stunden</option>
+        <option value="AW" {% if werkstatt.arbeitseinheit == "AW" %}selected{% endif %}>Arbeitswerten (AW)</option>
+      </select></label>
+  </div>
+  <h3>Texte unten auf Kostenvoranschlag und Rechnung</h3>
+  <div class="raster">
+    <label>KVA gültig (Tage)<input name="kva_gueltig_tage" type="number" min="0" value="{{ werkstatt.kva_gueltig_tage }}"></label>
+  </div>
+  <label>Hinweis auf dem KVA<textarea name="kva_hinweis" rows="2">{{ werkstatt.kva_hinweis }}</textarea></label>
+  <label>AGB-Hinweis auf dem KVA<textarea name="agb_hinweis" rows="2">{{ werkstatt.agb_hinweis }}</textarea></label>
+  <label>Schlusssatz auf der Rechnung<textarea name="rechnung_hinweis" rows="2">{{ werkstatt.rechnung_hinweis }}</textarea></label>
+  <p class="klein">Auf dem KVA steht außerdem automatisch „Dieser Kostenvoranschlag ist {{ werkstatt.kva_gueltig_tage }} Tage nach Erstellung gültig.“
+    und „Es bediente Sie: …“ mit dem Namen des Zuständigen.</p>
+
   <p class="klein">Nächste Rechnungsnummer: RE-{{ "%05d" | format(werkstatt.naechste_rechnungsnummer) }} (zählt automatisch hoch, nicht änderbar)</p>
-  <button type="submit" class="gross">Speichern</button>
+  {% if darf_aendern %}<button type="submit" class="gross">Speichern</button>{% endif %}
+  </fieldset>
 </form>
 {% endblock %}

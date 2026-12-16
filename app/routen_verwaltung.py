@@ -7,13 +7,15 @@ Verwaltungs-Seiten fuer den Meister (Baustein 5):
     /meister/einstellungen        Stammdaten der Werkstatt (fuer Rechnung und Kundenseite)
 """
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer, nutzer_der_werkstatt
+from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, ist_chef, nur_chef,
+                           nutzer_der_werkstatt)
 from app.datenbank import hole_session
 from app.modelle import (Auftrag, Fahrzeug, Kunde, Nutzer, Positionsart, Preisposition,
                          Werkstatt)
@@ -44,6 +46,20 @@ def cent_aus_text(text: str) -> int:
         return euro_zu_cent(text)
     except ValueError:
         raise HTTPException(400, f"'{text}' ist kein gültiger Betrag")
+
+
+def datum_aus_text(text: Optional[str]) -> Optional[date]:
+    """'2011-12-15' (Datumsfeld im Browser) oder '15.12.2011' -> Datum, leer -> None"""
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        if "." in text:
+            tag, monat, jahr = text.split(".")
+            return date(int(jahr), int(monat), int(tag))
+        return date.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(400, "Erstzulassung bitte als Datum eingeben, z. B. 15.12.2011")
 
 
 def kennzeichen_vergleich(text: str) -> str:
@@ -79,7 +95,7 @@ def pruefe_zustaendig(session: Session, zustaendig_id: str, werkstatt: Werkstatt
 @router.post("/auftraege/neu")
 def auftrag_neu_speichern(
     kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
-    fin: str = Form(""), km_stand: str = Form(""),
+    fin: str = Form(""), km_stand: str = Form(""), erstzulassung: str = Form(""),
     kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
     kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
     befund: str = Form(""), zustaendig_id: str = Form(""),
@@ -105,7 +121,8 @@ def auftrag_neu_speichern(
         fahrzeug = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
                             kennzeichen=kennzeichen.strip().upper(), marke=marke.strip(),
                             modell=modell.strip(), fin=leer_zu_none(fin),
-                            km_stand=km_aus_text(km_stand))
+                            km_stand=km_aus_text(km_stand),
+                            erstzulassung=datum_aus_text(erstzulassung))
     else:
         km = km_aus_text(km_stand)
         if km is not None:
@@ -130,7 +147,7 @@ def auftrag_neu_speichern(
 def auftrag_daten_speichern(
     auftrag_id: int,
     kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
-    fin: str = Form(""), km_stand: str = Form(""),
+    fin: str = Form(""), km_stand: str = Form(""), erstzulassung: str = Form(""),
     kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
     kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
     session: Session = Depends(hole_session),
@@ -147,6 +164,7 @@ def auftrag_daten_speichern(
     fahrzeug.modell = modell.strip()
     fahrzeug.fin = leer_zu_none(fin)
     fahrzeug.km_stand = km_aus_text(km_stand)
+    fahrzeug.erstzulassung = datum_aus_text(erstzulassung)
     kunde.name = kunde_name.strip()
     kunde.email = leer_zu_none(kunde_email)
     kunde.telefon = leer_zu_none(kunde_telefon)
@@ -172,6 +190,7 @@ def zustaendig_aendern(auftrag_id: int, zustaendig_id: str = Form(""),
 
 
 # --- Preisliste ------------------------------------------------------------------
+# Ansehen duerfen alle, aendern nur der Chef (nur_chef).
 
 def hole_preis_oder_404(session: Session, preis_id: int, werkstatt: Werkstatt) -> Preisposition:
     preis = session.get(Preisposition, preis_id)
@@ -182,37 +201,42 @@ def hole_preis_oder_404(session: Session, preis_id: int, werkstatt: Werkstatt) -
 
 @router.get("/preisliste")
 def preisliste_seite(request: Request, session: Session = Depends(hole_session),
-                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                     nutzer: Nutzer = Depends(aktueller_nutzer)):
     preise = session.exec(
         select(Preisposition)
         .where(Preisposition.werkstatt_id == werkstatt.id, Preisposition.aktiv == True)  # noqa: E712
         .order_by(Preisposition.bezeichnung)
     ).all()
-    return templates.TemplateResponse(request, "preisliste.html",
-                                      {"preise": preise, "werkstatt": werkstatt})
+    return templates.TemplateResponse(request, "preisliste.html", {
+        "preise": preise, "werkstatt": werkstatt, "darf_aendern": ist_chef(nutzer)})
 
 
 @router.post("/preisliste")
 def preis_neu(bezeichnung: str = Form(...), preis: str = Form(...),
               einheit: str = Form("Stück"), art: Positionsart = Form(Positionsart.TEIL),
+              artikelnummer: str = Form(""),
               session: Session = Depends(hole_session),
-              werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+              werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+              chef: Nutzer = Depends(nur_chef)):
     session.add(Preisposition(werkstatt_id=werkstatt.id, bezeichnung=bezeichnung.strip(),
                               preis_cent=cent_aus_text(preis), einheit=einheit.strip() or "Stück",
-                              art=art))
+                              art=art, artikelnummer=leer_zu_none(artikelnummer)))
     session.commit()
     return RedirectResponse("/meister/preisliste", status_code=303)
 
 
 @router.post("/preisliste/{preis_id}")
 def preis_aendern(preis_id: int, bezeichnung: str = Form(...), preis: str = Form(...),
-                  einheit: str = Form("Stück"),
+                  einheit: str = Form("Stück"), artikelnummer: str = Form(""),
                   session: Session = Depends(hole_session),
-                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                  chef: Nutzer = Depends(nur_chef)):
     eintrag = hole_preis_oder_404(session, preis_id, werkstatt)
     eintrag.bezeichnung = bezeichnung.strip()
     eintrag.preis_cent = cent_aus_text(preis)
     eintrag.einheit = einheit.strip() or "Stück"
+    eintrag.artikelnummer = leer_zu_none(artikelnummer)
     session.add(eintrag)
     session.commit()
     return RedirectResponse("/meister/preisliste", status_code=303)
@@ -220,7 +244,8 @@ def preis_aendern(preis_id: int, bezeichnung: str = Form(...), preis: str = Form
 
 @router.post("/preisliste/{preis_id}/entfernen")
 def preis_entfernen(preis_id: int, session: Session = Depends(hole_session),
-                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                    chef: Nutzer = Depends(nur_chef)):
     """Nicht wirklich loeschen, nur ausblenden (alte KVAs verweisen evtl. darauf)."""
     eintrag = hole_preis_oder_404(session, preis_id, werkstatt)
     eintrag.aktiv = False
@@ -231,11 +256,29 @@ def preis_entfernen(preis_id: int, session: Session = Depends(hole_session),
 
 # --- Einstellungen (Stammdaten der Werkstatt) ----------------------------------------
 
+AUSSEHEN = {"werkhalle": "Hell (Werkhalle)", "carbon": "Dunkel (Carbon)",
+            "auto": "Automatisch wie das Handy"}
+
+
 @router.get("/einstellungen")
 def einstellungen_seite(request: Request, gespeichert: bool = False,
-                        werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    return templates.TemplateResponse(request, "einstellungen.html",
-                                      {"werkstatt": werkstatt, "gespeichert": gespeichert})
+                        werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                        nutzer: Nutzer = Depends(aktueller_nutzer)):
+    return templates.TemplateResponse(request, "einstellungen.html", {
+        "werkstatt": werkstatt, "gespeichert": gespeichert, "darf_aendern": ist_chef(nutzer),
+        "ich": nutzer, "aussehen_auswahl": AUSSEHEN})
+
+
+@router.post("/aussehen")
+def aussehen_speichern(aussehen: str = Form(...), session: Session = Depends(hole_session),
+                       nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Hell, Dunkel oder automatisch - darf jeder fuer sich selbst einstellen."""
+    if aussehen not in AUSSEHEN:
+        raise HTTPException(400, "Unbekanntes Aussehen")
+    nutzer.aussehen = aussehen
+    session.add(nutzer)
+    session.commit()
+    return RedirectResponse("/meister/einstellungen?gespeichert=true", status_code=303)
 
 
 @router.post("/einstellungen")
@@ -245,8 +288,12 @@ def einstellungen_speichern(
     steuernummer: str = Form(""), ust_id: str = Form(""),
     iban: str = Form(""), bic: str = Form(""), bank: str = Form(""),
     stundensatz: str = Form(...), zahlungsziel_tage: int = Form(14),
+    aw_preis: str = Form(""), aw_pro_stunde: int = Form(12), arbeitseinheit: str = Form("Std"),
+    kva_gueltig_tage: int = Form(14), kva_hinweis: str = Form(""), agb_hinweis: str = Form(""),
+    rechnung_hinweis: str = Form(""),
     session: Session = Depends(hole_session),
     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+    chef: Nutzer = Depends(nur_chef),
 ):
     werkstatt.name = name.strip()
     werkstatt.email = email.strip()
@@ -262,6 +309,17 @@ def einstellungen_speichern(
     werkstatt.bank = leer_zu_none(bank)
     werkstatt.stundensatz_cent = cent_aus_text(stundensatz)
     werkstatt.zahlungsziel_tage = max(0, zahlungsziel_tage)
+    # Arbeitswerte (AW)
+    werkstatt.aw_preis_cent = cent_aus_text(aw_preis) if aw_preis.strip() else 0
+    werkstatt.aw_pro_stunde = min(max(aw_pro_stunde, 1), 100)
+    if arbeitseinheit == "AW" and werkstatt.aw_preis_cent <= 0:
+        raise HTTPException(400, "Für Arbeitswerte bitte zuerst den Preis pro AW eintragen")
+    werkstatt.arbeitseinheit = "AW" if arbeitseinheit == "AW" else "Std"
+    # Standardtexte fuer KVA und Rechnung
+    werkstatt.kva_gueltig_tage = max(0, kva_gueltig_tage)
+    werkstatt.kva_hinweis = kva_hinweis.strip()
+    werkstatt.agb_hinweis = agb_hinweis.strip()
+    werkstatt.rechnung_hinweis = rechnung_hinweis.strip()
     session.add(werkstatt)
     session.commit()
     return RedirectResponse("/meister/einstellungen?gespeichert=true", status_code=303)

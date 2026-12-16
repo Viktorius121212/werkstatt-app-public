@@ -5,8 +5,15 @@
 <p><a href="/meister">← alle Aufträge</a></p>
 <h1>{{ fahrzeug.kennzeichen }} <span class="status status-{{ auftrag.status.value }}">{{ status_text }}</span></h1>
 
+{# Live: Aendert sich etwas (z. B. Kollege sendet den KVA), laedt die Seite sich neu (app.js) #}
+<span hidden data-live-url="/meister/auftraege/{{ auftrag.id }}/zustand" data-zustand="{{ zustand }}"></span>
+<div id="live-hinweis" class="hinweis info" hidden>Es gibt Neuigkeiten zu diesem Auftrag.
+  <button type="button" onclick="location.reload()">Seite neu laden</button></div>
+
 {% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
-{% if fehler %}<div class="hinweis fehler">❌ {{ fehler }}</div>{% endif %}
+{% if meldung == "kva_geloescht" %}<div class="hinweis ok">✓ Der Entwurf wurde gelöscht.</div>{% endif %}
+{% if fehler %}<div class="hinweis fehler">{{ fehler }}</div>{% endif %}
+{% if storniert %}<div class="hinweis fehler"><b>Dieser Auftrag ist storniert.</b> Der Kunde sieht unter seinem Link „storniert“ und kann nicht mehr zustimmen.</div>{% endif %}
 <div id="offen-bei" class="hinweis warnung" {% if not offen_bei %}hidden{% endif %}>
   👀 Gerade geöffnet von: <b id="offen-bei-namen">{{ offen_bei | join(", ") }}</b>
 </div>
@@ -27,20 +34,34 @@
 </script>
 
 <div class="karte">
-  <b>Fahrzeug:</b> {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
-  <b>Kunde:</b> {{ kunde.name }}{% if kunde.telefon %} · {{ kunde.telefon }}{% endif %}<br>
-  <form method="post" action="/meister/auftraege/{{ auftrag.id }}/zustaendig" class="zeile">
+  <div class="raster">
+    <div>
+      <h3>Fahrzeug</h3>
+      {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
+      <span class="klein">FIN:</span> {{ fahrzeug.fin or "–" }}<br>
+      <span class="klein">Erstzulassung:</span> {{ fahrzeug.erstzulassung.strftime("%d.%m.%Y") if fahrzeug.erstzulassung else "–" }}<br>
+      <span class="klein">Kilometerstand:</span> {% if fahrzeug.km_stand is not none %}{{ "{:,}".format(fahrzeug.km_stand).replace(",", ".") }} km{% else %}unbekannt{% endif %}
+    </div>
+    <div>
+      <h3>Kunde</h3>
+      {{ kunde.name }}<br>
+      {% if kunde.strasse %}{{ kunde.strasse }}<br>{% endif %}
+      {% if kunde.plz or kunde.ort %}{{ kunde.plz or "" }} {{ kunde.ort or "" }}<br>{% endif %}
+      {% if kunde.telefon %}{{ kunde.telefon }}<br>{% endif %}
+      {% if kunde.email %}{{ kunde.email }}{% endif %}
+    </div>
+  </div>
+  <form method="post" action="/meister/auftraege/{{ auftrag.id }}/zustaendig" class="zeile" style="margin-top:12px">
     <b>Zuständig:</b>
-    <select name="zustaendig_id" onchange="this.form.submit()">
+    <select name="zustaendig_id" onchange="this.form.submit()" style="width:auto;flex:1;max-width:260px">
       <option value="">– niemand –</option>
       {% for n in alle_nutzer %}
         <option value="{{ n.id }}" {% if n.id == auftrag.zustaendig_id %}selected{% endif %}>{{ n.name or n.email }}</option>
       {% endfor %}
     </select>
     <noscript><button type="submit">Speichern</button></noscript>
-    <span class="klein">(kümmert sich um den Auftrag)</span>
+    <span class="klein">(steht als „Es bediente Sie“ auf KVA und Rechnung)</span>
   </form>
-  <b>Kilometerstand:</b> {% if fahrzeug.km_stand is not none %}{{ fahrzeug.km_stand }} km{% else %}unbekannt{% endif %}<br>
   <details>
     <summary>Kunde und Fahrzeug bearbeiten</summary>
     <form method="post" action="/meister/auftraege/{{ auftrag.id }}/daten">
@@ -71,16 +92,19 @@
   {% endfor %}
 {% endif %}
 
-{% if erstellt_gerade %}
+{% if storniert %}
   <h2>Befund</h2>
   <div class="karte">{{ auftrag.befund or "–" }}</div>
-  <div class="hinweis warnung">⏳ <b>{{ erstellt_gerade }}</b> erstellt gerade einen KVA für diesen Auftrag (die KI denkt nach).
-    Die Seite lädt sich gleich von selbst neu.</div>
+{% elif erstellt_gerade %}
+  <h2>Befund</h2>
+  <div class="karte">{{ auftrag.befund or "–" }}</div>
+  <div class="hinweis info"><span class="lade" aria-hidden="true"></span><b>{{ erstellt_gerade }}</b> erstellt gerade einen
+    Kostenvoranschlag für diesen Auftrag. Die Seite aktualisiert sich gleich von selbst.</div>
   <script>setTimeout(() => { location.href = location.pathname; }, 5000);</script>
 {% elif entwurf %}
   <h2>Befund</h2>
   <div class="karte">{{ auftrag.befund or "–" }}</div>
-  <p><a class="knopf aktiv" href="/meister/kva/{{ entwurf.id }}">✏️ Zum offenen Entwurf (KVA {{ entwurf.id }})</a></p>
+  <p><a class="knopf haupt" href="/meister/kva/{{ entwurf.id }}">✏️ Zum offenen Entwurf (KVA {{ entwurf.id }})</a></p>
 {% else %}
 {#
   Gibt es schon einen KVA, steht hier nur der Befund. Einen weiteren KVA (z. B. fuer
@@ -99,14 +123,34 @@
 <!--
   Ein ganz normales HTML-Formular. Beim Klick auf den Knopf schickt der Browser
   den Text an /meister/auftraege/{{ auftrag.id }}/kva (siehe routen_oberflaeche.py).
-  Auf dem Handy: ins Feld tippen und das Mikrofon der Tastatur benutzen.
+  app.js zeigt waehrenddessen "Kostenvoranschlag wird erstellt …".
 -->
-<form method="post" action="/meister/auftraege/{{ auftrag.id }}/kva"
-      onsubmit="this.knopf.disabled = true; this.knopf.textContent = 'KI denkt nach …';">
-  <textarea name="befund" rows="6" required
-            placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …">{{ auftrag.befund }}</textarea>
-  <button name="knopf" type="submit" class="gross">{{ "Weiteren KVA erstellen" if kvas else "KVA erstellen" }}</button>
+<form method="post" action="/meister/auftraege/{{ auftrag.id }}/kva" data-lade-text="Kostenvoranschlag wird erstellt …">
+  {% with zeilen=6, befund_text=auftrag.befund, pflicht=true %}{% include "_befund_feld.html" %}{% endwith %}
+  <button type="submit" class="gross">{{ "Weiteren KVA erstellen" if kvas else "Kostenvoranschlag erstellen" }}</button>
+  <p class="klein lade-info" hidden>Das kann {% if ki_aktiv %}bis zu ein paar Minuten{% else %}einen Moment{% endif %} dauern. Bitte die Seite offen lassen.</p>
 </form>
 {% if kvas %}</details>{% endif %}
+{% endif %}
+
+{# Ganz unten: Auftrag loeschen (solange der Kunde nichts bekommen hat) oder stornieren #}
+{% if not storniert and not rechnungen %}
+  <details class="karte" style="margin-top:28px">
+    <summary>Auftrag {{ "löschen" if loeschbar else "stornieren" }}</summary>
+    {% if loeschbar %}
+      <p class="klein">Der Kunde hat noch keinen Kostenvoranschlag bekommen. Der Auftrag und seine Entwürfe werden ganz gelöscht.</p>
+      <form method="post" action="/meister/auftraege/{{ auftrag.id }}/loeschen"
+            onsubmit="return confirm('Auftrag {{ fahrzeug.kennzeichen }} wirklich löschen? Das kann man nicht rückgängig machen.')">
+        <button type="submit" class="rot">Auftrag löschen</button>
+      </form>
+    {% else %}
+      <p class="klein">Der Kunde hat schon einen Kostenvoranschlag bekommen, deshalb bleibt der Auftrag zur Nachverfolgung erhalten.
+        Storniert heißt: Der Kunde kann nicht mehr zustimmen, es wird keine Rechnung erstellt.</p>
+      <form method="post" action="/meister/auftraege/{{ auftrag.id }}/stornieren"
+            onsubmit="return confirm('Auftrag {{ fahrzeug.kennzeichen }} stornieren?')">
+        <button type="submit" class="rot">Auftrag stornieren</button>
+      </form>
+    {% endif %}
+  </details>
 {% endif %}
 {% endblock %}

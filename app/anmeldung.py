@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
@@ -68,7 +68,26 @@ def aktuelle_werkstatt(request: Request, nutzer: Nutzer = Depends(aktueller_nutz
     request.state.werkstatt_id = nutzer.werkstatt_id
     request.state.db = session
     request.state.angemeldet = anzeigename(nutzer)  # fuer "👤 Hans" oben im Menue
+    request.state.nutzer = nutzer  # fuer Rolle (Chef?) und Aussehen in den Seiten
     return session.get(Werkstatt, nutzer.werkstatt_id)
+
+
+def ist_chef(nutzer: Optional[Nutzer]) -> bool:
+    return nutzer is not None and nutzer.rolle == "chef"
+
+
+def nur_chef(nutzer: Nutzer = Depends(aktueller_nutzer)) -> Nutzer:
+    """Fuer Schalter, die nur der Chef benutzen darf (Preisliste, Einstellungen aendern)."""
+    if not ist_chef(nutzer):
+        raise HTTPException(403, "Das darf nur der Chef ändern.")
+    return nutzer
+
+
+def nur_betreiber(nutzer: Nutzer = Depends(aktueller_nutzer)) -> Nutzer:
+    """Fuer Seiten, die nur der Betreiber der App (du) sehen darf, z. B. die Fehlerliste."""
+    if not nutzer.betreiber:
+        raise HTTPException(404, "Nicht gefunden")
+    return nutzer
 
 
 # --- Seiten: Anmelden und Abmelden ----------------------------------------------
@@ -131,6 +150,7 @@ def anzeigename(nutzer: Optional[Nutzer]) -> str:
 
 def nutzer_der_werkstatt(session: Session, werkstatt_id: int) -> list[Nutzer]:
     return list(session.exec(
-        select(Nutzer).where(Nutzer.werkstatt_id == werkstatt_id, Nutzer.aktiv == True)  # noqa: E712
+        select(Nutzer).where(Nutzer.werkstatt_id == werkstatt_id, Nutzer.aktiv == True,  # noqa: E712
+                             Nutzer.betreiber == False)  # noqa: E712 (Betreiber arbeitet nicht mit)
         .order_by(Nutzer.name, Nutzer.email)
     ).all())

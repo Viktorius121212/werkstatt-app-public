@@ -1,0 +1,10 @@
+{# Befund-Feld mit Mikrofon-Knopf. Der Knopf erscheint nur, wenn der Browser Spracherkennung kann
+   (Chrome/Edge). Sonst bleibt er versteckt, dann hilft das Mikrofon der Handy-Tastatur. #}
+<div class="diktat">
+  <textarea name="befund" id="befund" rows="{{ zeilen or 5 }}" {% if pflicht %}required{% endif %}
+            placeholder="Was ist kaputt? Tippen oder aufs Mikrofon tippen und sprechen …">{{ befund_text or "" }}</textarea>
+  <button type="button" class="mikro" hidden aria-label="Befund diktieren" title="Befund diktieren">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9z"/></svg>
+  </button>
+</div>
+<div class="diktat-status" aria-live="polite"></div>

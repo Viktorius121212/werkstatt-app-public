@@ -29,7 +29,7 @@ def test_auftrag_seite_zeigt_befund(client, session):
     antwort = client.get(f"/meister/auftraege/{auftrag.id}")
     assert antwort.status_code == 200
     assert "Bremsbelaege vorne verschlissen" in antwort.text
-    assert "KVA erstellen" in antwort.text
+    assert "Kostenvoranschlag erstellen" in antwort.text
 
 
 def test_unbekannter_auftrag_gibt_404(client):
@@ -50,7 +50,7 @@ def test_kva_erstellen_ueber_formular(client, session):
     assert "Bremsbeläge vorne" in antwort.text
     assert "55,00 €" in antwort.text          # Einzelpreis
     assert "65,45 €" in antwort.text          # brutto: 55,00 + 19 % = 65,45
-    assert "KI war nicht erreichbar" not in antwort.text
+    assert "ohne KI-Unterstützung" not in antwort.text
 
 
 def test_hinweis_wenn_ki_nicht_erreichbar(client, session):
@@ -58,7 +58,7 @@ def test_hinweis_wenn_ki_nicht_erreichbar(client, session):
     app.dependency_overrides[hole_ki] = lambda: fake_ki_ohne_ki
     antwort = client.post(f"/meister/auftraege/{auftrag.id}/kva",
                           data={"befund": "irgendwas klappert"})
-    assert "KI war nicht erreichbar" in antwort.text
+    assert "ohne KI-Unterstützung" in antwort.text
 
 
 def test_freigeben_sperrt_die_seite(client, session):
@@ -89,4 +89,4 @@ def test_auftrag_seite_zeigt_kilometerstand(client, session):
     session.add(fahrzeug)
     session.commit()
     antwort = client.get(f"/meister/auftraege/{auftrag.id}")
-    assert "123456 km" in antwort.text
+    assert "123.456 km" in antwort.text

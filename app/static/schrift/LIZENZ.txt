@@ -1,0 +1,3 @@
+Schrift "Barlow" und "Barlow Condensed" von Jeremy Tribby.
+Lizenz: SIL Open Font License 1.1 (frei nutzbar, auch kommerziell): https://openfontlicense.org
+Lokal gespeichert, damit keine Verbindung zu Google Fonts noetig ist (Datenschutz).

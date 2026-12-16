@@ -1,0 +1,11 @@
+{% extends "basis.html" %}
+{# Freundliche Fehlerseite. Technische Einzelheiten stehen nur im Fehlerprotokoll (/betreiber/fehler). #}
+{% block titel %}Hinweis{% endblock %}
+{% block inhalt %}
+<h1>Das hat nicht geklappt</h1>
+<div class="hinweis warnung">{{ text }}</div>
+<p>
+  <a class="knopf" href="javascript:history.back()">← Zurück</a>
+  {% if zurueck %}<a class="knopf" href="{{ zurueck }}">Zu den Aufträgen</a>{% endif %}
+</p>
+{% endblock %}

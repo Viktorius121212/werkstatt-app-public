@@ -19,25 +19,27 @@ from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session, select
 
+from app import fehlerprotokoll
 from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, anzeigename,
                            nutzer_der_werkstatt)
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
-from app.ki import hole_ki
+from app.ki import KI_AKTIV, hole_ki
 from app.kundenlink import jetzt, kundenlink, nachricht_an_kunden, whatsapp_link
 from app.kva import positionen_holen, summen_berechnen
 from app.vorlagen import STATUS_TEXT, templates
-from app.modelle import (Auftrag, Fahrzeug, Kostenvoranschlag, KundenEntscheidung,
-                         KVAStatus, Kunde, Nutzer, Rechnung, Werkstatt)
-from app.rechnung import heute
+from app.modelle import (Auftrag, AuftragAnwesenheit, Auftragsstatus, Fahrzeug,
+                         Kostenvoranschlag, KundenEntscheidung, KVAStatus, Kunde, Nutzer,
+                         Rechnung, Werkstatt)
+from app.rechnung import bedient_von_name, heute, kva_als_pdf
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
                             KVAGibtEsSchon, andere_bearbeiter, anwesenheit_melden,
                             kva_freigeben, offener_entwurf, wer_erstellt_gerade,
                             auftrag_anwesenheit_melden, wer_hat_auftrag_offen,
-                            kva_ueberarbeiten_schalter)
+                            kva_ueberarbeiten_schalter, entwurf_loeschen, neu_mit_ki)
 from app.routen_kunde import entscheidung_speichern
 
 # Alle Seiten hier nur mit Login (Baustein 6)
@@ -55,7 +57,7 @@ def hole_auftrag_oder_404(session: Session, auftrag_id: int, werkstatt: Werkstat
 # --- Seite 1: Auftragsliste -------------------------------------------------
 
 @router.get("")
-def auftragsliste(request: Request, nur: str = "alle", session: Session = Depends(hole_session),
+def auftragsliste(request: Request, nur: str = "alle", meldung: str = "", session: Session = Depends(hole_session),
                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                   nutzer: Nutzer = Depends(aktueller_nutzer)):
     """Alle Auftraege der Werkstatt. Mit ?nur=meine nur die, fuer die ich zustaendig bin."""
@@ -85,15 +87,15 @@ def auftragsliste(request: Request, nur: str = "alle", session: Session = Depend
             "zustaendig": namen.get(auftrag.zustaendig_id, ""),
         })
 
-    return templates.TemplateResponse(request, "auftragsliste.html",
-                                      {"zeilen": zeilen, "nur": nur})
+    return templates.TemplateResponse(request, "auftragsliste.html", {
+        "zeilen": zeilen, "nur": nur, "meldung": meldung, "zustand": liste_zustand(session, werkstatt)})
 
 
 # --- Seite 2: Ein Auftrag ---------------------------------------------------
 
 @router.get("/auftraege/{auftrag_id}")
 def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
-                  fehler: str = "",
+                  fehler: str = "", meldung: str = "",
                   session: Session = Depends(hole_session),
                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                   nutzer: Nutzer = Depends(aktueller_nutzer)):
@@ -111,7 +113,7 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
     offen_bei = wer_hat_auftrag_offen(session, auftrag, nutzer)
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
-        "gespeichert": gespeichert, "fehler": fehler,
+        "gespeichert": gespeichert, "fehler": fehler, "meldung": meldung,
         # Erstellt gerade jemand einen KVA? Gibt es schon einen Entwurf?
         "erstellt_gerade": anzeigename(wer_erstellt_gerade(session, auftrag)),
         "entwurf": entwurf,
@@ -120,6 +122,10 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
         "alle_nutzer": nutzer_der_werkstatt(session, werkstatt.id),
         "rechnungen": session.exec(select(Rechnung).where(Rechnung.auftrag_id == auftrag.id)).all(),
         "status_text": STATUS_TEXT.get(auftrag.status.value, auftrag.status.value),
+        "zustand": auftrag_zustand(session, auftrag),
+        "loeschbar": auftrag_loeschbar(session, auftrag),
+        "storniert": auftrag.status == Auftragsstatus.STORNIERT,
+        "ki_aktiv": KI_AKTIV,
     })
 
 
@@ -153,7 +159,7 @@ def kva_erstellen_formular(auftrag_id: int, befund: str = Form(...),
 
 # --- Seite 3: KVA bearbeiten ------------------------------------------------
 
-@router.get("/kva/{kva_id}")
+@router.get("/kva/{kva_id:int}")
 def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "",
               session: Session = Depends(hole_session),
               werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
@@ -189,13 +195,17 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
     return templates.TemplateResponse(request, "kva.html", {
         "kva": kva, "auftrag": auftrag, "fahrzeug": fahrzeug, "werkstatt": werkstatt,
         "kunde": kunde, "positionen": positionen, "summen": summen,
-        "gesperrt": kva.status != KVAStatus.ENTWURF,
+        "gesperrt": kva.status != KVAStatus.ENTWURF or auftrag.status == Auftragsstatus.STORNIERT,
         "link": link, "whatsapp_link": wa_link, "email_aktiv": email_aktiv(),
         "meldung": meldung, "fehler": fehler,
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),
         "vorgaenger": vorgaenger,
         "andere": andere,
+        "ki_aktiv": KI_AKTIV,
+        "ohne_preis": [p for p in positionen if p.preis_fehlt],
+        "storniert": auftrag.status == Auftragsstatus.STORNIERT,
+        "zustand": auftrag_zustand(session, auftrag),
     })
 
 
@@ -240,7 +250,8 @@ def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
         email_senden(an.strip(), f"Ihr Kostenvoranschlag für {fahrzeug.kennzeichen}",
                      text, werkstatt.name, werkstatt.email)
     except Exception as fehler:
-        print(f"E-Mail konnte nicht gesendet werden: {fehler}")
+        fehlerprotokoll.melden(session, "E-Mail an Kunden", repr(fehler),
+                               werkstatt_id=werkstatt.id)
         return RedirectResponse(f"/meister/kva/{kva_id}?meldung=email_fehler", status_code=303)
 
     # Adresse beim Kunden merken, falls sie neu war
@@ -263,3 +274,137 @@ def kva_telefonisch(kva_id: int, entscheidung: KundenEntscheidung = Form(...),
         raise HTTPException(409, "Erst freigeben")
     entscheidung_speichern(session, kva, entscheidung, telefonisch=True)
     return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
+
+
+# --- Live-Aktualisierung: Hat sich etwas geaendert? ---------------------------------
+# Die Seiten fragen alle paar Sekunden nach einem "Fingerabdruck" des Zustands.
+# Ist er anders als beim Laden, laedt die Seite sich neu (F5 nicht mehr noetig).
+
+def auftrag_zustand(session: Session, auftrag: Auftrag) -> str:
+    session.refresh(auftrag)
+    kvas = session.exec(select(Kostenvoranschlag).where(
+        Kostenvoranschlag.auftrag_id == auftrag.id).order_by(Kostenvoranschlag.id)).all()
+    teile = [auftrag.status.value, str(auftrag.zustaendig_id or ""),
+             anzeigename(wer_erstellt_gerade(session, auftrag))]
+    for k in kvas:
+        teile.append(f"{k.id}:{k.status.value}:{k.kunde_entscheidung and k.kunde_entscheidung.value}"
+                     f":{k.ersetzt_durch_id}:{k.antwort_ungelesen}")
+    rechnungen = session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).all()
+    teile.append(f"R{len(rechnungen)}")
+    return "|".join(teile)
+
+
+def liste_zustand(session: Session, werkstatt: Werkstatt) -> str:
+    teile = []
+    for a in session.exec(select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id)
+                          .order_by(Auftrag.id)).all():
+        teile.append(f"{a.id}:{a.status.value}:{a.zustaendig_id}")
+    neu = session.exec(select(Kostenvoranschlag.id).where(
+        Kostenvoranschlag.werkstatt_id == werkstatt.id,
+        Kostenvoranschlag.antwort_ungelesen == True)).all()  # noqa: E712
+    teile.append("neu:" + ",".join(map(str, neu)))
+    return "|".join(teile)
+
+
+@router.get("/zustand")
+def zustand_liste(session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return {"zustand": liste_zustand(session, werkstatt)}
+
+
+@router.get("/auftraege/{auftrag_id}/zustand")
+def zustand_auftrag(auftrag_id: int, session: Session = Depends(hole_session),
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return {"zustand": auftrag_zustand(session, hole_auftrag_oder_404(session, auftrag_id, werkstatt))}
+
+
+# --- KVA als PDF, Entwurf loeschen, nochmal mit KI ------------------------------------
+
+def kva_pdf_antwort(session: Session, kva: Kostenvoranschlag, herunterladen: bool) -> Response:
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    kunde = session.get(Kunde, fahrzeug.kunde_id)
+    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+    pdf = kva_als_pdf(kva, werkstatt, kunde, fahrzeug, positionen_holen(session, kva.id),
+                      bedient_von_name(session, auftrag))
+    art = "attachment" if herunterladen else "inline"
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'{art}; filename="Kostenvoranschlag_KV-{kva.id:05d}.pdf"'})
+
+
+@router.get("/kva/{kva_id}.pdf")
+def kva_pdf(kva_id: int, herunterladen: bool = False, session: Session = Depends(hole_session),
+            werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    return kva_pdf_antwort(session, hole_kva_oder_404(session, kva_id, werkstatt), herunterladen)
+
+
+@router.post("/kva/{kva_id}/loeschen")
+def kva_loeschen_formular(kva_id: int, session: Session = Depends(hole_session),
+                          werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    if kva.status != KVAStatus.ENTWURF:
+        return RedirectResponse(f"/meister/kva/{kva_id}?fehler=" + quote(
+            "Gesendete Kostenvoranschläge können nicht gelöscht werden."), status_code=303)
+    auftrag_id = entwurf_loeschen(session, kva)
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?meldung=kva_geloescht", status_code=303)
+
+
+@router.post("/kva/{kva_id}/neu-mit-ki")
+def kva_neu_mit_ki(kva_id: int, session: Session = Depends(hole_session), ki=Depends(hole_ki),
+                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                   nutzer: Nutzer = Depends(aktueller_nutzer)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    try:
+        geklappt = neu_mit_ki(session, kva, ki, nutzer)
+    except HTTPException as fehler:
+        if fehler.status_code != 409:
+            raise
+        return RedirectResponse(f"/meister/kva/{kva_id}?fehler={quote(fehler.detail)}",
+                                status_code=303)
+    meldung = "ki_ok" if geklappt else "ki_wieder_nicht"
+    return RedirectResponse(f"/meister/kva/{kva_id}?meldung={meldung}", status_code=303)
+
+
+# --- Auftrag loeschen oder stornieren -----------------------------------------------
+
+def auftrag_loeschbar(session: Session, auftrag: Auftrag) -> bool:
+    """Loeschen geht nur, solange der Kunde nichts bekommen hat und es keine Rechnung gibt."""
+    gesendet = session.exec(select(Kostenvoranschlag.id).where(
+        Kostenvoranschlag.auftrag_id == auftrag.id,
+        Kostenvoranschlag.status != KVAStatus.ENTWURF)).first()
+    rechnung = session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).first()
+    return gesendet is None and rechnung is None
+
+
+@router.post("/auftraege/{auftrag_id}/loeschen")
+def auftrag_loeschen(auftrag_id: int, session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    if not auftrag_loeschbar(session, auftrag):
+        return RedirectResponse(f"/meister/auftraege/{auftrag_id}?fehler=" + quote(
+            "Dieser Auftrag kann nicht mehr gelöscht werden (der Kunde hat schon einen "
+            "Kostenvoranschlag bekommen). Bitte stattdessen stornieren."), status_code=303)
+    for kva in session.exec(select(Kostenvoranschlag).where(
+            Kostenvoranschlag.auftrag_id == auftrag.id)).all():
+        entwurf_loeschen(session, kva)
+    for a in session.exec(select(AuftragAnwesenheit).where(
+            AuftragAnwesenheit.auftrag_id == auftrag.id)).all():
+        session.delete(a)
+    session.delete(auftrag)
+    session.commit()
+    return RedirectResponse("/meister?meldung=auftrag_geloescht", status_code=303)
+
+
+@router.post("/auftraege/{auftrag_id}/stornieren")
+def auftrag_stornieren(auftrag_id: int, session: Session = Depends(hole_session),
+                       werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Auftrag abbrechen. Bleibt zur Nachverfolgung sichtbar, der Kundenlink zeigt "storniert"."""
+    auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    if session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).first():
+        return RedirectResponse(f"/meister/auftraege/{auftrag_id}?fehler=" + quote(
+            "Es gibt schon eine Rechnung. Ein abgerechneter Auftrag kann nicht storniert werden."),
+            status_code=303)
+    auftrag.status = Auftragsstatus.STORNIERT
+    session.add(auftrag)
+    session.commit()
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}", status_code=303)
