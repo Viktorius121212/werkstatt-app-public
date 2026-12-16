@@ -194,8 +194,10 @@ def test_entwurf_loeschen(client, session):
     ki({"teile": [{"preisposition_id": belaege.id, "menge": 1}], "arbeit": []})
     kva = client.post(f"/auftraege/{auftrag.id}/kva", json={}).json()
     seite = client.post(f"/meister/kva/{kva['id']}/loeschen")
-    assert "Der Entwurf wurde gelöscht" in seite.text
-    assert session.get(Kostenvoranschlag, kva["id"]) is None
+    assert "Der Entwurf liegt jetzt im Papierkorb" in seite.text
+    geloescht = session.get(Kostenvoranschlag, kva["id"])
+    session.refresh(geloescht)
+    assert geloescht.geloescht_am is not None
     session.refresh(auftrag)
     assert auftrag.status == Auftragsstatus.OFFEN
 
@@ -226,9 +228,10 @@ def test_auftrag_loeschen_solange_nichts_gesendet(client, session):
     client.post(f"/auftraege/{auftrag.id}/kva", json={})
     assert "Auftrag löschen" in client.get(f"/meister/auftraege/{auftrag.id}").text
     seite = client.post(f"/meister/auftraege/{auftrag.id}/loeschen")
-    assert "Der Auftrag wurde gelöscht" in seite.text
-    assert session.exec(select(Auftrag)).all() == []
-    assert session.exec(select(KVAPosition)).all() == []
+    assert "Der Auftrag liegt jetzt im Papierkorb" in seite.text
+    session.refresh(auftrag)
+    assert auftrag.geloescht_am is not None
+    assert session.exec(select(KVAPosition)).all() != []  # erst nach 30 Tagen wirklich weg
 
 
 def test_nach_senden_nur_stornieren(client, session):

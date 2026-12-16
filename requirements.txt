@@ -10,3 +10,8 @@ tzdata==2026.6           # Zeitzonen (deutsche Uhrzeit), unter Windows noetig
 pytest==9.2.0           # Tests ausfuehren
 httpx2==2.18.1          # wird von den Tests gebraucht, um die App "anzurufen"
 alembic==1.20.1         # passt die Datenbank bei Updates an, ohne Daten zu verlieren
+openpyxl==3.1.5         # liest Excel-Dateien (Preisliste importieren)
+pypdf==7.4.0            # liest den Text aus PDF-Dateien (alte KVAs/Rechnungen)
+pypdfium2==5.15.2       # macht aus eingescannten PDFs Bilder fuer die Texterkennung
+pytesseract==0.3.13     # Verbindung zu Tesseract (kostenlose Texterkennung, extra installieren)
+pillow==13.0.0          # Bilder oeffnen (Fotos, Scans)

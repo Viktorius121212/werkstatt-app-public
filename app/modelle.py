@@ -122,6 +122,9 @@ class Auftrag(SQLModel, table=True):
     # Wer erstellt GERADE einen KVA (die KI denkt nach)? Damit nicht zwei gleichzeitig klicken.
     kva_in_arbeit_von_id: Optional[int] = Field(default=None, foreign_key="nutzer.id")
     kva_in_arbeit_seit: Optional[datetime] = None
+    # Papierkorb: gesetzt = geloescht (30 Tage wiederherstellbar, danach ganz weg)
+    geloescht_am: Optional[datetime] = None
+    geloescht_von_id: Optional[int] = None
 
 
 class Positionsart(str, Enum):
@@ -193,6 +196,10 @@ class Kostenvoranschlag(SQLModel, table=True):
     # Passt der nicht mehr, hat jemand anders inzwischen geaendert -> Meldung statt still ueberschreiben.
     stand: int = 0
     geaendert_von_id: Optional[int] = Field(default=None, foreign_key="nutzer.id")
+
+    # Papierkorb (nur Entwuerfe): gesetzt = geloescht, 30 Tage wiederherstellbar
+    geloescht_am: Optional[datetime] = None
+    geloescht_von_id: Optional[int] = None
 
 
 class KVAPosition(SQLModel, table=True):

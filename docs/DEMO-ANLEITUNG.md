@@ -101,16 +101,25 @@ Remove-NetFirewallRule -DisplayName "Werkstatt-App"
   Dort ist der Knopf deshalb ausgeblendet → einfach das **Mikrofon der Handy-Tastatur** benutzen.
   Auf dem echten Server (https) geht der Knopf dann auch auf dem Handy.
 
+## 4b. Preisliste importieren (Scans/Fotos)
+
+- Excel, CSV und PDFs aus dem Werkstattprogramm gehen sofort.
+- Für **Scans und Fotos** einmal Tesseract installieren (kostenlos, 5 Minuten):
+  `docs/TESSERACT-ANLEITUNG.md`. Ohne Tesseract zeigt die App nur einen freundlichen Hinweis.
+
 ## 5. Vorschlag für den Ablauf
 
 1. Als Hans anmelden, **Einstellungen**: Aussehen zeigen (Hell / Carbon / Automatisch),
    AW-Preis (z. B. 15,82 €) und Texte für KVA und Rechnung.
 2. **+ Neuer Auftrag** mit Kennzeichen, FIN, Erstzulassung, Kundenadresse. Befund per Mikrofon diktieren.
-3. **Kostenvoranschlag erstellen** → Entwurf prüfen. Was nicht in der Preisliste steht, ist gelb
+3. **Kostenvoranschlag erstellen** → Entwurf prüfen. Oben steht immer „✓ Alles gespeichert · Uhrzeit“. Was nicht in der Preisliste steht, ist gelb
    markiert („Preis fehlt, bitte ergänzen“) → Preis eintragen. Arbeitszeit zwischen Std und AW umstellen.
 4. **KVA als PDF** zeigen (Kopf mit Kundenadresse, FIN, Erstzulassung, „Es bediente Sie“).
 5. **An Kunden senden** → Link aufs Handy → dort **Freigeben**. Auf dem Laptop springt die Seite
    von selbst auf „zugestimmt“ (kein F5 nötig).
 6. **Rechnung erstellen** → PDF zeigen.
-7. Zweites Fenster als Tom (Mitarbeiter): sieht Änderungen live, darf aber Preisliste und
+7. **Preisliste → importieren:** einen alten KVA als PDF reinziehen → Vorschau → Übernehmen.
+8. **Auftragsliste:** Reiter Offen / Erledigt / Storniert / Papierkorb. Einen Test-Auftrag löschen
+   → „Rückgängig“ zeigen.
+9. Zweites Fenster als Tom (Mitarbeiter): sieht Änderungen live, darf aber Preisliste und
    Einstellungen nicht ändern.

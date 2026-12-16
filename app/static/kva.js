@@ -13,7 +13,6 @@ const stundensatzCent = Number(tabelle.dataset.stundensatz);
 const awPreisCent = Number(tabelle.dataset.awPreis);  // 0 = Werkstatt rechnet nicht in AW
 const arbeitseinheit = tabelle.dataset.arbeitseinheit; // "Std" oder "AW" (Einstellungen)
 const awProStunde = Number(tabelle.dataset.awProStunde) || 12;  // z. B. 12 AW = 1 Stunde
-const statusZeile = document.getElementById("speicher-status");
 // Stand des KVA, den dieser Bildschirm kennt (siehe stand_hochzaehlen in routen_kva.py)
 let stand = Number(tabelle.dataset.stand);
 
@@ -57,6 +56,54 @@ function zeigeSummen(kva) {
 }
 
 
+// --- Speicher-Anzeige oben: "✓ Alles gespeichert · 11:31" / "Speichert …" / rot ----
+
+const leiste = document.getElementById("speicher-leiste");
+const leisteText = document.getElementById("speicher-text");
+let laufend = 0;          // wie viele Speicherungen gerade unterwegs sind
+let fehlgeschlagen = false;
+let getippt = false;      // im Feld getippt, aber noch nicht abgeschickt
+
+function uhrzeit() {
+  return new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"});
+}
+
+function speicherAnzeige(zustand, text) {
+  leiste.className = "speicher-leiste " + zustand;
+  leisteText.textContent = text;
+  document.getElementById("speicher-neu-laden").hidden = zustand !== "fehler";
+}
+
+function anzeigeAktualisieren() {
+  if (fehlgeschlagen) return;  // rot bleibt stehen, bis neu geladen wird
+  if (laufend > 0 || getippt) speicherAnzeige("speichert", "Speichert …");
+  else speicherAnzeige("gespeichert", "✓ Alles gespeichert · " + uhrzeit());
+}
+
+function speichernFehlgeschlagen(text) {
+  fehlgeschlagen = true;
+  speicherAnzeige("fehler", text || "Nicht gespeichert – bitte Seite neu laden");
+}
+
+// Die Leiste klebt direkt unter der Kopfzeile (die ist je nach Bildschirm unterschiedlich hoch)
+function leisteAnpassen() {
+  const kopf = document.querySelector("header");
+  leiste.style.top = (kopf ? kopf.offsetHeight : 0) + "px";
+}
+leisteAnpassen();
+window.addEventListener("resize", leisteAnpassen);
+anzeigeAktualisieren();
+
+// Wer die Seite verlaesst, waehrend noch gespeichert wird (oder es nicht geklappt hat),
+// bekommt vom Browser die Frage "Seite wirklich verlassen?"
+window.addEventListener("beforeunload", (ereignis) => {
+  if (laufend > 0 || getippt || fehlgeschlagen) {
+    ereignis.preventDefault();
+    ereignis.returnValue = "";
+  }
+});
+
+
 // --- 2) Beim Server speichern -------------------------------------------------
 
 // Zeigt die rote Leiste "Jemand anders hat geaendert - Seite neu laden"
@@ -79,34 +126,51 @@ function anServer(methode, adresse, daten) {
 
 // Schickt eine Anfrage an einen Schalter und zeigt danach die Summen vom Server.
 async function wirklichSenden(methode, adresse, daten) {
-  statusZeile.textContent = "Speichere …";
-  adresse += (adresse.includes("?") ? "&" : "?") + "stand=" + stand;
-  const antwort = await fetch(adresse, {
-    method: methode,
-    headers: {"Content-Type": "application/json"},
-    body: daten ? JSON.stringify(daten) : undefined,
-  });
-  if (antwort.status === 409) {
-    // Jemand anders war schneller: NICHT ueberschreiben, sondern Bescheid sagen
-    const fehler = await antwort.json();
-    statusZeile.textContent = "❌ Nicht gespeichert";
-    zeigeVeraltet(fehler.detail);
-    throw new Error("Veraltet");
+  laufend++;
+  anzeigeAktualisieren();
+  try {
+    adresse += (adresse.includes("?") ? "&" : "?") + "stand=" + stand;
+    let antwort;
+    try {
+      antwort = await fetch(adresse, {
+        method: methode,
+        headers: {"Content-Type": "application/json"},
+        body: daten ? JSON.stringify(daten) : undefined,
+      });
+    } catch {
+      // Kein Netz / Server aus
+      speichernFehlgeschlagen("Nicht gespeichert – keine Verbindung. Bitte Seite neu laden.");
+      throw new Error("Keine Verbindung");
+    }
+    if (antwort.status === 409) {
+      // Jemand anders war schneller: NICHT ueberschreiben, sondern Bescheid sagen
+      const fehler = await antwort.json();
+      speichernFehlgeschlagen();
+      zeigeVeraltet(fehler.detail);
+      throw new Error("Veraltet");
+    }
+    if (!antwort.ok) {
+      speichernFehlgeschlagen();
+      throw new Error("Speichern fehlgeschlagen");
+    }
+    const kva = await antwort.json();
+    stand = kva.stand;
+    document.getElementById("stand-feld").value = stand;
+    zeigeSummen(kva);
+    return kva;
+  } finally {
+    laufend--;
+    anzeigeAktualisieren();
   }
-  if (!antwort.ok) {
-    statusZeile.textContent = "❌ Konnte nicht gespeichert werden. Bitte nochmal versuchen.";
-    throw new Error("Speichern fehlgeschlagen");
-  }
-  const kva = await antwort.json();
-  stand = kva.stand;
-  document.getElementById("stand-feld").value = stand;
-  zeigeSummen(kva);
-  statusZeile.textContent = "✓ Gespeichert";
-  return kva;
 }
 
 // Ein Feld wurde geaendert -> nur dieses Feld an den Server schicken
+// (nur wenn sich wirklich etwas geaendert hat: data-gesendet merkt sich den letzten Wert)
 function feldSpeichern(eingabe) {
+  if (!eingabe.name) return;
+  const zuletzt = eingabe.dataset.gesendet ?? eingabe.defaultValue;
+  if (eingabe.tagName !== "SELECT" && eingabe.value === zuletzt) return;
+  eingabe.dataset.gesendet = eingabe.value;
   const zeile = eingabe.closest("tr");
   const adresse = `/kva/${kvaId}/positionen/${zeile.dataset.positionId}`;
   let daten = {};
@@ -152,9 +216,31 @@ function feldSpeichern(eingabe) {
 
 // --- Wer reagiert auf was? ----------------------------------------------------
 
-// "input" = bei jedem Tastendruck, "change" = wenn man das Feld verlaesst
-tabelle.addEventListener("input", summenNeuRechnen);
-tabelle.addEventListener("change", (ereignis) => feldSpeichern(ereignis.target));
+// "input" = bei jedem Tastendruck, "change" = wenn man das Feld verlaesst.
+// Gespeichert wird beim Verlassen des Feldes - oder spaetestens 1,5 Sekunden nach dem letzten Tippen.
+const tippWecker = new Map();
+tabelle.addEventListener("input", (ereignis) => {
+  summenNeuRechnen();
+  const feld = ereignis.target;
+  if (feld.tagName === "SELECT") return;
+  getippt = true;
+  anzeigeAktualisieren();
+  clearTimeout(tippWecker.get(feld));
+  tippWecker.set(feld, setTimeout(() => {
+    tippWecker.delete(feld);
+    getippt = tippWecker.size > 0;
+    feldSpeichern(feld);
+    anzeigeAktualisieren();
+  }, 1500));
+});
+tabelle.addEventListener("change", (ereignis) => {
+  const feld = ereignis.target;
+  clearTimeout(tippWecker.get(feld));
+  tippWecker.delete(feld);
+  getippt = tippWecker.size > 0;
+  feldSpeichern(feld);
+  anzeigeAktualisieren();
+});
 
 // Muelleimer-Knopf: Zeile loeschen
 tabelle.addEventListener("click", async (ereignis) => {

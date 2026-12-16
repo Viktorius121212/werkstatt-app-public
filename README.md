@@ -87,6 +87,11 @@ Vorfuehren auf dem Laptop (auch Handy im WLAN): siehe [docs/DEMO-ANLEITUNG.md](d
 - **Betreiber (du):** `python -m app.verwaltung betreiber` → im Menue erscheint „Fehlerprotokoll“.
   Ist E-Mail eingerichtet und `BETREIBER_EMAIL` gesetzt, kommt bei Fehlern zusaetzlich eine E-Mail.
 - **Aussehen:** Jeder waehlt unter Einstellungen selbst: Hell (Werkhalle), Dunkel (Carbon) oder Automatisch.
+- **Papierkorb:** Geloeschte Auftraege und KVA-Entwuerfe liegen 30 Tage im Reiter „Papierkorb“
+  der Auftragsliste und koennen wiederhergestellt werden. Danach sind sie automatisch weg.
+  Endgueltig loeschen kann nur der Chef. Gesendete KVAs und Rechnungen werden nie geloescht (nur storniert).
+- **Preisliste importieren:** Preisliste → „Preisliste importieren“: Excel, CSV, PDF reinziehen,
+  Vorschau pruefen, „Uebernehmen“. Fuer Scans/Fotos braucht es Tesseract: `docs/TESSERACT-ANLEITUNG.md`.
 
 ## KI einstellen (Baustein 2)
 

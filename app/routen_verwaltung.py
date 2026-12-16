@@ -4,25 +4,31 @@ Verwaltungs-Seiten fuer den Meister (Baustein 5):
     /meister/auftraege/neu        neuen Auftrag anlegen (Kunde + Fahrzeug + Befund)
     /meister/auftraege/{id}/daten Kunde und Fahrzeug bearbeiten (Formular auf der Auftragsseite)
     /meister/preisliste           Preisliste ansehen, ergaenzen, aendern
+    /meister/preisliste/import    Datei reinziehen (Excel, CSV, PDF, Scan) -> Vorschau -> Uebernehmen
     /meister/einstellungen        Stammdaten der Werkstatt (fuer Rechnung und Kundenseite)
 """
 
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
 from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, ist_chef, nur_chef,
                            nutzer_der_werkstatt)
 from app.datenbank import hole_session
+from app.preisliste_import import (ImportFehler, datei_lesen, einheit_normal,
+                                   mit_preisliste_abgleichen, preis_in_cent)
 from app.modelle import (Auftrag, Fahrzeug, Kunde, Nutzer, Positionsart, Preisposition,
                          Werkstatt)
 from app.vorlagen import euro_zu_cent, templates
 
 router = APIRouter(prefix="/meister", include_in_schema=False,
                    dependencies=[Depends(aktueller_nutzer)])
+
+
+MAX_UPLOAD = 15 * 1024 * 1024
 
 
 def leer_zu_none(text: Optional[str]) -> Optional[str]:
@@ -199,17 +205,85 @@ def hole_preis_oder_404(session: Session, preis_id: int, werkstatt: Werkstatt) -
     return preis
 
 
-@router.get("/preisliste")
-def preisliste_seite(request: Request, session: Session = Depends(hole_session),
-                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
-                     nutzer: Nutzer = Depends(aktueller_nutzer)):
-    preise = session.exec(
+def aktive_preise(session: Session, werkstatt: Werkstatt) -> list[Preisposition]:
+    return session.exec(
         select(Preisposition)
         .where(Preisposition.werkstatt_id == werkstatt.id, Preisposition.aktiv == True)  # noqa: E712
         .order_by(Preisposition.bezeichnung)
     ).all()
+
+
+@router.get("/preisliste")
+def preisliste_seite(request: Request, neu: int = 0, geaendert: int = 0,
+                     session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                     nutzer: Nutzer = Depends(aktueller_nutzer)):
     return templates.TemplateResponse(request, "preisliste.html", {
-        "preise": preise, "werkstatt": werkstatt, "darf_aendern": ist_chef(nutzer)})
+        "preise": aktive_preise(session, werkstatt), "werkstatt": werkstatt,
+        "darf_aendern": ist_chef(nutzer), "neu": neu, "geaendert": geaendert})
+
+
+# --- Preisliste importieren: Datei -> Vorschau -> Uebernehmen (nur Chef) --------------
+
+@router.get("/preisliste/import")
+def import_seite(request: Request, werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                 chef: Nutzer = Depends(nur_chef)):
+    return templates.TemplateResponse(request, "preisliste_import.html", {"zeilen": [], "fehler": ""})
+
+
+@router.post("/preisliste/import")
+def import_datei(request: Request, datei: UploadFile = File(...),
+                 session: Session = Depends(hole_session),
+                 werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                 chef: Nutzer = Depends(nur_chef)):
+    """Datei lesen und die erkannten Zeilen als Vorschau zeigen. Gespeichert wird noch nichts."""
+    try:
+        ergebnis = datei_lesen(datei.filename or "", datei.file.read(MAX_UPLOAD + 1))
+    except ImportFehler as fehler:
+        return templates.TemplateResponse(request, "preisliste_import.html",
+                                          {"zeilen": [], "fehler": str(fehler)})
+    mit_preisliste_abgleichen(ergebnis.zeilen, aktive_preise(session, werkstatt))
+    return templates.TemplateResponse(request, "preisliste_import.html", {
+        "zeilen": ergebnis.zeilen, "quelle": ergebnis.quelle, "hinweis": ergebnis.hinweis,
+        "dateiname": datei.filename, "fehler": ""})
+
+
+@router.post("/preisliste/import/uebernehmen")
+def import_uebernehmen(nehmen: list[int] = Form([]), bezeichnung: list[str] = Form([]),
+                       artikelnummer: list[str] = Form([]), preis: list[str] = Form([]),
+                       einheit: list[str] = Form([]), art: list[str] = Form([]),
+                       vorhanden_id: list[str] = Form([]),
+                       session: Session = Depends(hole_session),
+                       werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                       chef: Nutzer = Depends(nur_chef)):
+    """Die angehakten Zeilen aus der Vorschau speichern: neue Eintraege anlegen,
+    vorhandene (gleiche Artikelnummer/Bezeichnung) bekommen den neuen Preis."""
+    neu = geaendert = 0
+    for i in sorted(set(nehmen)):
+        if i >= len(bezeichnung) or not bezeichnung[i].strip():
+            continue
+        cent = preis_in_cent(preis[i]) if i < len(preis) else None
+        if cent is None:
+            continue
+        alt_id = int(vorhanden_id[i]) if i < len(vorhanden_id) and vorhanden_id[i].isdigit() else None
+        alt = session.get(Preisposition, alt_id) if alt_id else None
+        if alt is not None and alt.werkstatt_id == werkstatt.id:
+            alt.preis_cent = cent
+            alt.bezeichnung = bezeichnung[i].strip()
+            alt.artikelnummer = leer_zu_none(artikelnummer[i]) or alt.artikelnummer
+            alt.einheit = einheit_normal(einheit[i]) if i < len(einheit) else alt.einheit
+            alt.aktiv = True
+            session.add(alt)
+            geaendert += 1
+        else:
+            session.add(Preisposition(
+                werkstatt_id=werkstatt.id, bezeichnung=bezeichnung[i].strip()[:200], preis_cent=cent,
+                artikelnummer=leer_zu_none(artikelnummer[i] if i < len(artikelnummer) else ""),
+                einheit=einheit_normal(einheit[i] if i < len(einheit) else "Stück"),
+                art=Positionsart.ARBEIT if i < len(art) and art[i] == "arbeit" else Positionsart.TEIL))
+            neu += 1
+    session.commit()
+    return RedirectResponse(f"/meister/preisliste?neu={neu}&geaendert={geaendert}", status_code=303)
 
 
 @router.post("/preisliste")
