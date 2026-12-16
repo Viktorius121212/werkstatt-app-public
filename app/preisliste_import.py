@@ -313,28 +313,100 @@ def pdf_text(daten: bytes) -> str:
 # --- 3) Texterkennung (OCR) mit Tesseract ------------------------------------------------
 
 TESSERACT_FEHLT = ("Diese Datei ist ein Scan oder Foto. Zum Auslesen braucht der Rechner das kostenlose "
-                   "Programm „Tesseract“ (Texterkennung), das ist hier noch nicht installiert. "
-                   "Die Anleitung steht in docs/TESSERACT-ANLEITUNG.md. Excel-, CSV- und normale PDF-Dateien "
-                   "gehen auch ohne.")
+                   "Programm „Tesseract“ (Texterkennung). Es wurde auf diesem Rechner nicht gefunden. "
+                   "Prüfen: im PyCharm-Terminal „python -m app.tesseract_pruefen“ eingeben, das zeigt, wo "
+                   "gesucht wurde und was fehlt. Anleitung: docs/TESSERACT-ANLEITUNG.md. "
+                   "Excel-, CSV- und normale PDF-Dateien gehen auch ohne.")
+PYTESSERACT_FEHLT = ("Für Scans und Fotos fehlt ein Python-Paket. Bitte die App stoppen (Strg + C), im "
+                     "PyCharm-Terminal „pip install -r requirements.txt“ eingeben und die App neu starten.")
+DEUTSCH_FEHLT = ("Tesseract ist installiert, aber ohne deutsche Sprache. Bitte die Datei deu.traineddata "
+                 "nachrüsten (Anleitung: docs/TESSERACT-ANLEITUNG.md, Abschnitt „Deutsch fehlt“).")
 
 WINDOWS_STANDARD = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 
-def tesseract_pfad() -> Optional[str]:
-    """Wo liegt tesseract? 1) TESSERACT_PFAD aus .env  2) im PATH  3) Windows-Standardordner."""
-    eigener = os.getenv("TESSERACT_PFAD", "").strip().strip('"')
+def _env_datei_wert(name: str) -> str:
+    """Liest einen Wert aus der Datei .env im Projektordner (falls es sie gibt).
+    Lokal unter Windows wird .env sonst nicht automatisch gelesen."""
+    datei = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    try:
+        with open(datei, encoding="utf-8-sig") as f:
+            for zeile in f:
+                schluessel, _, wert = zeile.strip().partition("=")
+                if schluessel.strip() == name and not zeile.lstrip().startswith("#"):
+                    return wert.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def _windows_registry() -> list[str]:
+    """Der Installer von UB Mannheim traegt seinen Ordner in die Windows-Registry ein."""
+    try:
+        import winreg
+    except ImportError:  # kein Windows
+        return []
+    gefunden = []
+    for wurzel in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for schluessel in (r"SOFTWARE\Tesseract-OCR", r"SOFTWARE\WOW6432Node\Tesseract-OCR"):
+            try:
+                with winreg.OpenKey(wurzel, schluessel) as k:
+                    ordner, _ = winreg.QueryValueEx(k, "InstallDir")
+                    gefunden.append(os.path.join(ordner, "tesseract.exe"))
+            except OSError:
+                continue
+    return gefunden
+
+
+def tesseract_kandidaten() -> list[str]:
+    """Alle Stellen, an denen wir nach tesseract suchen, in dieser Reihenfolge."""
+    orte = []
+    eigener = os.getenv("TESSERACT_PFAD", "").strip().strip('"') or _env_datei_wert("TESSERACT_PFAD")
     if eigener:
-        return eigener if os.path.exists(eigener) else None
-    return shutil.which("tesseract") or (WINDOWS_STANDARD if os.path.exists(WINDOWS_STANDARD) else None)
+        orte.append(eigener)
+    im_path = shutil.which("tesseract")
+    if im_path:
+        orte.append(im_path)
+    orte += _windows_registry()
+    # Windows-Standardordner: fuer alle Benutzer (64/32 Bit) oder "nur fuer mich" (AppData)
+    for variable in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        if os.getenv(variable):
+            orte.append(os.path.join(os.environ[variable], "Tesseract-OCR", "tesseract.exe"))
+    if os.getenv("LOCALAPPDATA"):
+        orte.append(os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Tesseract-OCR", "tesseract.exe"))
+        orte.append(os.path.join(os.environ["LOCALAPPDATA"], "Tesseract-OCR", "tesseract.exe"))
+    orte.append(WINDOWS_STANDARD)
+    return list(dict.fromkeys(orte))  # doppelte weg, Reihenfolge bleibt
+
+
+def tesseract_pfad() -> Optional[str]:
+    """Erste Stelle, an der tesseract wirklich liegt, sonst None."""
+    for ort in tesseract_kandidaten():
+        if os.path.isfile(ort):
+            return ort
+    return None
+
+
+def tesseract_sprachen(pfad: str) -> list[str]:
+    """Welche Sprachen kennt dieses Tesseract? (z. B. ['deu', 'eng', 'osd'])"""
+    import subprocess
+    ausgabe = subprocess.run([pfad, "--list-langs"], capture_output=True, text=True, timeout=30)
+    zeilen = (ausgabe.stdout + ausgabe.stderr).splitlines()
+    return [z.strip() for z in zeilen if z.strip() and " " not in z.strip() and ":" not in z]
 
 
 def texterkennung(bilder) -> str:
     try:
         import pytesseract
     except ImportError:
-        raise ImportFehler(TESSERACT_FEHLT)
+        raise ImportFehler(PYTESSERACT_FEHLT)
     pfad = tesseract_pfad()
     if not pfad:
+        raise ImportFehler(TESSERACT_FEHLT)
+    try:
+        if "deu" not in tesseract_sprachen(pfad):
+            raise ImportFehler(DEUTSCH_FEHLT)
+    except (OSError, ValueError):
         raise ImportFehler(TESSERACT_FEHLT)
     pytesseract.pytesseract.tesseract_cmd = pfad
     texte = []
@@ -346,8 +418,7 @@ def texterkennung(bilder) -> str:
             raise ImportFehler(TESSERACT_FEHLT)
         except pytesseract.TesseractError as fehler:
             if "deu" in str(fehler):
-                raise ImportFehler("Tesseract ist installiert, aber ohne deutsche Sprache. Bitte bei der "
-                                   "Installation „German“ ankreuzen (siehe docs/TESSERACT-ANLEITUNG.md).")
+                raise ImportFehler(DEUTSCH_FEHLT)
             raise
     return "\n".join(texte)
 

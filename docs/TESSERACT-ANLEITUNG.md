@@ -38,7 +38,8 @@ Fehlt Tesseract, zeigt die App eine freundliche Meldung und stürzt nicht ab.
 
    → **Next** → **Install** → warten → **Next** → **Finish**.
 
-Fertig. Die App findet Tesseract in diesem Ordner von selbst.
+Fertig. Die App findet Tesseract von selbst, egal ob „für alle“ (`C:\Program Files\...`)
+oder „nur für mich“ (`C:\Users\<Name>\AppData\Local\Programs\Tesseract-OCR`) installiert.
 Du musst nichts in PATH oder `.env` eintragen.
 
 ### 3. Prüfen, ob es geklappt hat
@@ -60,6 +61,27 @@ osd
 
 Steht da kein `deu` → siehe „Deutsch fehlt“ unten.
 
+### 3b. Prüfen, ob die App es findet
+
+Im PyCharm-Terminal (im Projektordner):
+
+```powershell
+python -m app.tesseract_pruefen
+```
+
+So sieht es aus, wenn alles passt:
+
+```
+[OK]     Python-Paket pytesseract ist installiert
+Gesucht an diesen Stellen:
+  [DA]    C:\Program Files\Tesseract-OCR\tesseract.exe
+[OK]     Benutzt wird: C:\Program Files\Tesseract-OCR\tesseract.exe
+         Sprachen: deu, eng, osd
+[OK]     Deutsch ist dabei. Scans und Fotos koennen gelesen werden.
+```
+
+Steht irgendwo `[FEHLT]`, steht direkt darunter, was zu tun ist.
+
 ### 4. App neu starten
 
 Im PyCharm-Terminal die laufende App mit **Strg + C** stoppen und wieder starten:
@@ -76,14 +98,20 @@ Eine Seite dauert etwa 5–15 Sekunden.
 ## Wenn etwas nicht klappt
 
 **Meldung „… braucht der Rechner das kostenlose Programm Tesseract …“**
-→ Tesseract ist nicht im Standardordner. Entweder neu installieren (Schritt 2, Ordner nicht ändern)
-oder der App den Pfad sagen. Dazu im PyCharm-Terminal die App stoppen (**Strg + C**) und
-so starten (Beispiel, deinen echten Ordner eintragen):
+1. `python -m app.tesseract_pruefen` eingeben. Das zeigt alle Ordner, in denen gesucht wurde.
+2. Steht überall `[nicht]`: Im Windows-Explorer links auf „Dieser PC“ klicken, oben rechts
+   `tesseract.exe` suchen. Rechtsklick auf den Treffer → **„Als Pfad kopieren“**.
+3. Im Projektordner die Datei `.env` öffnen (oder neu anlegen, Name genau `.env`) und
+   diese Zeile eintragen. Den Pfad fügst du mit Strg + V ein, die Anführungszeichen dürfen bleiben:
 
-```powershell
-$env:TESSERACT_PFAD="D:\Programme\Tesseract-OCR\tesseract.exe"
-python -m uvicorn app.main:app --reload
-```
+   ```
+   TESSERACT_PFAD="C:\Users\Viktor\AppData\Local\Programs\Tesseract-OCR\tesseract.exe"
+   ```
+
+4. Nochmal `python -m app.tesseract_pruefen` eingeben. Jetzt sollte `[OK]` kommen.
+
+**Meldung „… fehlt ein Python-Paket …“**
+→ App stoppen (Strg + C), dann `pip install -r requirements.txt`, dann App neu starten.
 
 **Meldung „… installiert, aber ohne deutsche Sprache“ (Deutsch fehlt)**
 → Entweder den Installer nochmal starten und bei „Choose Components“ **German** ankreuzen,
