@@ -1,0 +1,21 @@
+{% extends "basis.html" %}
+{% block titel %}Fehlerprotokoll{% endblock %}
+{% block inhalt %}
+<h1>Fehlerprotokoll</h1>
+<p class="klein">Nur für dich als Betreiber. Werkstätten und Kunden sehen statt dieser Fehler eine freundliche Meldung.
+  Neueste zuerst, höchstens 200.</p>
+{% for b in berichte %}
+  <details class="karte">
+    <summary><b>{{ b.zeit | ortszeit }}</b> · {{ b.ort }} · {{ werkstaetten.get(b.werkstatt_id, "–") }}{% if b.nutzer_id %} · {{ nutzer.get(b.nutzer_id, "") }}{% endif %}<br>
+      <span class="klein">{{ b.meldung }}</span></summary>
+    {% if b.details %}<pre class="protokoll">{{ b.details }}</pre>{% endif %}
+  </details>
+{% else %}
+  <div class="hinweis ok">Keine Fehler. 👍</div>
+{% endfor %}
+{% if berichte %}
+  <form method="post" action="/betreiber/fehler/leeren" onsubmit="return confirm('Alle Einträge löschen?')">
+    <button type="submit">Liste leeren</button>
+  </form>
+{% endif %}
+{% endblock %}

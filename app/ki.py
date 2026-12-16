@@ -9,51 +9,57 @@ Ein Vorschlag sieht so aus (ein normales Python-Dict):
     {
         "teile":  [{"preisposition_id": 1, "menge": 1}],
         "arbeit": [{"bezeichnung": "Bremsbelaege vorne wechseln", "stunden": 1.0}],
+        "fehlt":  [{"bezeichnung": "Spurstangenkopf links", "art": "teil"}],
     }
+"fehlt" = laut Befund noetig, steht aber nicht in der Preisliste. Daraus wird
+eine Zeile "Preis fehlt, bitte ergaenzen" (siehe kva.py).
 
 Einstellungen (Umgebungsvariablen, sonst gelten die Standardwerte):
     KI_URL     Adresse der OpenAI-kompatiblen API   (Standard: Bionic auf dem Laptop)
     KI_MODELL  Name des Modells
     KI_AKTIV   "0" schaltet die KI ab -> es wird nur die Stichwortsuche benutzt
     KI_SCHLUESSEL  API-Schluessel, falls der Anbieter einen verlangt (lokal nicht noetig)
+    KI_TIMEOUT     so viele Sekunden warten wir hoechstens auf die Antwort (Standard 240,
+                   lokale Modelle auf dem Laptop brauchen manchmal lange)
 """
 
 import json
 import os
+import traceback
 import urllib.request
+
+from app import fehlerprotokoll
 
 KI_URL = os.getenv("KI_URL", "http://localhost:1235/v1")
 KI_MODELL = os.getenv("KI_MODELL", "nemotron-3-nano-30b-a3b")
 KI_AKTIV = os.getenv("KI_AKTIV", "1") == "1"
 KI_SCHLUESSEL = os.getenv("KI_SCHLUESSEL", "")
-KI_TIMEOUT_SEKUNDEN = 120
+KI_TIMEOUT_SEKUNDEN = int(os.getenv("KI_TIMEOUT", "240"))
 
 
 def preisliste_als_text(preisliste) -> str:
-    """Macht aus der Preisliste ein paar Textzeilen, die die KI lesen kann."""
-    zeilen = []
-    for p in preisliste:
-        zeilen.append(f"id={p.id}: {p.bezeichnung} (pro {p.einheit})")
-    return "\n".join(zeilen)
+    """Macht aus der Preisliste kurze Textzeilen, die die KI lesen kann."""
+    return "\n".join(f"{p.id}: {p.bezeichnung} ({p.einheit})" for p in preisliste) or "(leer)"
 
 
 def baue_anweisung(befund: str, preisliste) -> str:
-    """Der Text, den wir der KI schicken."""
-    return f"""Du bist Kfz-Meister und erstellst einen Kostenvoranschlag.
+    """Der Text, den wir der KI schicken. Bewusst kurz: lokale Modelle auf dem
+    Laptop haben wenig Speicher, und jedes Wort kostet Rechenzeit."""
+    return f"""Erstelle aus dem Befund einer Kfz-Werkstatt einen Kostenvoranschlag.
 
-Befund des Mechanikers:
+Befund:
 {befund}
 
-Preisliste der Werkstatt (NUR diese Teile verwenden):
+Preisliste (id: Bezeichnung):
 {preisliste_als_text(preisliste)}
 
-Antworte NUR mit JSON in genau dieser Form, ohne weiteren Text:
+Antworte NUR mit JSON, ohne weiteren Text:
 {{"teile": [{{"preisposition_id": 1, "menge": 1}}],
-  "arbeit": [{{"bezeichnung": "kurze Beschreibung der Arbeit", "stunden": 1.0}}]}}
+ "arbeit": [{{"bezeichnung": "Bremsbeläge vorne wechseln", "stunden": 1.0}}],
+ "fehlt": [{{"bezeichnung": "Teil, das nicht in der Preisliste steht", "art": "teil"}}]}}
 
-Regeln:
-- Nimm nur Teile aus der Preisliste, die zum Befund passen. Keine Preise angeben.
-- Schaetze die Arbeitszeit realistisch in Stunden (z. B. 0.5, 1.0, 1.5).
+Regeln: Teile nur mit id aus der Preisliste, keine Preise. Benötigte Teile, die nicht
+in der Preisliste stehen, unter "fehlt". Arbeitszeit realistisch in Stunden schätzen.
 """
 
 
@@ -76,6 +82,7 @@ def frage_ki(befund: str, preisliste) -> dict:
         "model": KI_MODELL,
         "messages": [{"role": "user", "content": baue_anweisung(befund, preisliste)}],
         "temperature": 0.2,  # wenig "Kreativitaet", wir wollen verlaessliche Antworten
+        "max_tokens": 2000,  # Obergrenze fuer die Antwortlaenge (spart Speicher und Zeit)
     }
     kopfzeilen = {"Content-Type": "application/json"}
     if KI_SCHLUESSEL:
@@ -124,7 +131,9 @@ def erstelle_vorschlag(befund: str, preisliste) -> tuple[dict, str]:
         try:
             return frage_ki(befund, preisliste), "ki"
         except Exception as fehler:  # KI aus, Zeitueberschreitung, kaputtes JSON ...
-            print(f"KI nicht erreichbar oder Antwort unbrauchbar: {fehler}")
+            # Nur ins Fehlerprotokoll, die Werkstatt sieht eine freundliche Meldung
+            fehlerprotokoll.merken("KI", f"KI nicht erreichbar oder Antwort unbrauchbar: {fehler!r}",
+                                   traceback.format_exc())
     return vorschlag_ohne_ki(befund, preisliste), "ohne_ki"
 
 

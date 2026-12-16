@@ -14,7 +14,7 @@
     {% endfor %}
   </select>
   <h3>Befund (kann auch später kommen)</h3>
-  <textarea name="befund" rows="4" placeholder="Was ist kaputt? Tippen oder per Mikrofon diktieren …"></textarea>
+  {% with zeilen=4, befund_text="", pflicht=false %}{% include "_befund_feld.html" %}{% endwith %}
   <button type="submit" class="gross">Auftrag anlegen</button>
 </form>
 {% endblock %}

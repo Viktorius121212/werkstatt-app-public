@@ -3,28 +3,34 @@
 
 {% block inhalt %}
 <h1>Aufträge</h1>
-<p>
-  <a class="knopf" href="/meister/auftraege/neu">+ Neuer Auftrag</a>
+{# Live: Aendert ein Kollege etwas oder antwortet ein Kunde, laedt die Liste sich neu (app.js) #}
+<span hidden data-live-url="/meister/zustand" data-zustand="{{ zustand }}"></span>
+{% if meldung == "auftrag_geloescht" %}<div class="hinweis ok">✓ Der Auftrag wurde gelöscht.</div>{% endif %}
+
+<div class="knopfreihe">
+  <a class="knopf haupt" href="/meister/auftraege/neu">+ Neuer Auftrag</a>
   {# Umschalter: alle Auftraege oder nur meine #}
   <a class="knopf{% if nur != 'meine' %} aktiv{% endif %}" href="/meister?nur=alle">Alle</a>
   <a class="knopf{% if nur == 'meine' %} aktiv{% endif %}" href="/meister?nur=meine">Meine Aufträge</a>
-</p>
+</div>
 
 {% if not zeilen and nur == "meine" %}
   <p>Du bist gerade für keinen Auftrag zuständig.</p>
 {% elif not zeilen %}
-  <p>Noch keine Aufträge. Testdaten anlegen mit <code>python -m app.beispieldaten</code></p>
+  <p>Noch keine Aufträge. Lege oben den ersten an.</p>
 {% endif %}
 
 <!-- Jeder Auftrag ist eine anklickbare Karte -->
 {% for z in zeilen %}
   <a class="karte{% if z.neue_antwort %} neu{% endif %}" href="/meister/auftraege/{{ z.auftrag.id }}">
-    {% if z.neue_antwort %}<span class="status status-neu">🔔 Neue Kundenantwort</span><br>{% endif %}
-    <strong>{{ z.fahrzeug.kennzeichen }}</strong>
-    – {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}
-    <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
-    <br>
-    <small>Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}{% if z.zustaendig %} · 👤 {{ z.zustaendig }}{% endif %}</small>
+    <div class="karte-kopf">
+      <span><span class="kennzeichen">{{ z.fahrzeug.kennzeichen }}</span> · {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}</span>
+      <span>
+        {% if z.neue_antwort %}<span class="status status-neu">🔔 Neue Kundenantwort</span>{% endif %}
+        <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
+      </span>
+    </div>
+    <span class="klein">Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}{% if z.zustaendig %} · 👤 {{ z.zustaendig }}{% endif %}</span>
   </a>
 {% endfor %}
 {% endblock %}

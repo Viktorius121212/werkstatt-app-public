@@ -10,6 +10,9 @@ const tabelle = document.getElementById("kva-tabelle");
 const kvaId = tabelle.dataset.kvaId;
 const mwstProzent = Number(tabelle.dataset.mwst);
 const stundensatzCent = Number(tabelle.dataset.stundensatz);
+const awPreisCent = Number(tabelle.dataset.awPreis);  // 0 = Werkstatt rechnet nicht in AW
+const arbeitseinheit = tabelle.dataset.arbeitseinheit; // "Std" oder "AW" (Einstellungen)
+const awProStunde = Number(tabelle.dataset.awProStunde) || 12;  // z. B. 12 AW = 1 Stunde
 const statusZeile = document.getElementById("speicher-status");
 // Stand des KVA, den dieser Bildschirm kennt (siehe stand_hochzaehlen in routen_kva.py)
 let stand = Number(tabelle.dataset.stand);
@@ -59,6 +62,7 @@ function zeigeSummen(kva) {
 // Zeigt die rote Leiste "Jemand anders hat geaendert - Seite neu laden"
 function zeigeVeraltet(text) {
   document.getElementById("veraltet-text").textContent = text;
+  document.getElementById("veraltet").querySelector("button").hidden = false;
   document.getElementById("veraltet").hidden = false;
   document.getElementById("veraltet").scrollIntoView({behavior: "smooth"});
 }
@@ -90,7 +94,7 @@ async function wirklichSenden(methode, adresse, daten) {
     throw new Error("Veraltet");
   }
   if (!antwort.ok) {
-    statusZeile.textContent = "❌ Fehler beim Speichern (" + antwort.status + ")";
+    statusZeile.textContent = "❌ Konnte nicht gespeichert werden. Bitte nochmal versuchen.";
     throw new Error("Speichern fehlgeschlagen");
   }
   const kva = await antwort.json();
@@ -108,7 +112,38 @@ function feldSpeichern(eingabe) {
   let daten = {};
   if (eingabe.name === "bezeichnung") daten.bezeichnung = eingabe.value;
   if (eingabe.name === "menge") daten.menge = parseFloat(eingabe.value) || 0;
-  if (eingabe.name === "einzelpreis") daten.einzelpreis_cent = euroZuCent(eingabe.value);
+  if (eingabe.name === "artikelnummer") daten.artikelnummer = eingabe.value.trim() || null;
+  if (eingabe.name === "einzelpreis") {
+    daten.einzelpreis_cent = euroZuCent(eingabe.value);
+    // Preis eingetragen -> gelbe Markierung "Preis fehlt" weg
+    if (daten.einzelpreis_cent > 0) {
+      zeile.classList.remove("preis-fehlt");
+      const hinweis = zeile.querySelector(".fehlt-text");
+      if (hinweis) hinweis.remove();
+      // Keine Zeile ohne Preis mehr: die gelben/roten Hinweise oben ausblenden
+      if (!tabelle.querySelector("tr.preis-fehlt")) {
+        const oben = document.getElementById("hinweis-preis-fehlt");
+        if (oben) oben.hidden = true;
+        if (document.getElementById("veraltet-text").textContent.includes("Preis")) {
+          document.getElementById("veraltet").hidden = true;
+        }
+      }
+    }
+  }
+  if (eingabe.name === "einheit") {
+    // Arbeitszeit von Stunden auf AW umstellen (oder zurueck): Preis passend mitsetzen
+    // Menge mit umrechnen: 1,5 Std = 18 AW (bei 12 AW pro Stunde) und zurueck
+    const mengeFeld = zeile.querySelector("[name=menge]");
+    const menge = parseFloat(mengeFeld.value) || 0;
+    const neueMenge = eingabe.value === "AW" ? Math.round(menge * awProStunde)
+                                             : Math.round(menge / awProStunde * 100) / 100;
+    mengeFeld.value = neueMenge;
+    daten.menge = neueMenge;
+    daten.einheit = eingabe.value;
+    daten.einzelpreis_cent = eingabe.value === "AW" ? awPreisCent : stundensatzCent;
+    zeile.querySelector("[name=einzelpreis]").value = (daten.einzelpreis_cent / 100).toFixed(2).replace(".", ",");
+    summenNeuRechnen();
+  }
 
   const speicherung = anServer("PATCH", adresse, daten);
   offeneSpeicherungen.push(speicherung);
@@ -137,9 +172,10 @@ document.getElementById("neu-teil").addEventListener("click", async () => {
   location.reload();
 });
 document.getElementById("neu-arbeit").addEventListener("click", async () => {
+  const inAW = arbeitseinheit === "AW" && awPreisCent > 0;
   await anServer("POST", `/kva/${kvaId}/positionen`,
-                 {art: "arbeit", bezeichnung: "Arbeitszeit", menge: 1, einheit: "Std",
-                  einzelpreis_cent: stundensatzCent});
+                 {art: "arbeit", bezeichnung: "Arbeitszeit", menge: 1, einheit: inAW ? "AW" : "Std",
+                  einzelpreis_cent: inAW ? awPreisCent : stundensatzCent});
   location.reload();
 });
 
@@ -152,6 +188,11 @@ document.getElementById("freigeben-formular").addEventListener("submit", async (
   if (info && info.andere.length > 0) {
     const namen = info.andere.join(", ");
     if (!confirm(`${namen} hat diesen KVA gerade offen. Trotzdem an den Kunden senden?`)) return;
+  }
+  if (tabelle.querySelector("tr.preis-fehlt")) {
+    zeigeVeraltet("Bei einer Zeile fehlt noch der Preis (gelb markiert). Bitte erst den Preis eintragen.");
+    document.getElementById("veraltet").querySelector("button").hidden = true;
+    return;
   }
   if (!confirm("KVA an den Kunden senden? Danach ist er gesperrt, bis der Kunde antwortet.")) return;
   try {

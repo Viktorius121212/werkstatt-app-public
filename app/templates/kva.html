@@ -18,15 +18,37 @@
   </div>
 {% endif %}
 
-{% if kva.quelle == "ohne_ki" and not gesperrt %}
+{% if storniert %}
+  <div class="hinweis fehler"><b>Der Auftrag ist storniert.</b> Dieser Kostenvoranschlag gilt nicht mehr.</div>
+{% endif %}
+
+{% if meldung == "ki_ok" %}
+  <div class="hinweis ok">✓ Der Vorschlag wurde neu erstellt. Bitte die Zeilen prüfen.</div>
+{% elif meldung == "ki_wieder_nicht" %}
+  <div class="hinweis warnung">Die KI-Unterstützung ist gerade nicht verfügbar. Der bisherige Vorschlag bleibt – bitte prüfen und ergänzen.</div>
+{% endif %}
+
+{% if kva.quelle == "ohne_ki" and not gesperrt and meldung != "ki_wieder_nicht" %}
   <div class="hinweis warnung">
-    ⚠️ Die KI war nicht erreichbar. Dieser Entwurf kommt aus der einfachen
-    Stichwortsuche. Bitte jede Zeile genau prüfen.
+    Vorschlag ohne KI-Unterstützung erstellt, bitte jede Zeile prüfen.
+    {% if ki_aktiv %}
+      <form method="post" action="/meister/kva/{{ kva.id }}/neu-mit-ki" data-lade-text="Kostenvoranschlag wird erstellt …"
+            onsubmit="return confirm('Den Vorschlag nochmal mit KI erstellen? Die Zeilen unten werden dabei ersetzt.')" style="margin-top:8px">
+        <button type="submit" class="haupt">Nochmal mit KI erstellen</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if ohne_preis and not gesperrt %}
+  <div class="hinweis warnung" id="hinweis-preis-fehlt">
+    <b>Bei {{ ohne_preis | length }} Zeile{{ "n" if ohne_preis | length > 1 }} fehlt noch der Preis</b>
+    (steht nicht in der Preisliste, gelb markiert). Bitte Preis eintragen, dann kann der KVA gesendet werden.
   </div>
 {% endif %}
 
 {% if fehler %}
-  <div class="hinweis fehler">❌ {{ fehler }}
+  <div class="hinweis fehler">{{ fehler }}
     {% if "Werkstatt" in fehler %}<br><a href="/meister/einstellungen">→ Einstellungen öffnen</a>{% endif %}
     {% if "Kunde:" in fehler %}<br><a href="/meister/auftraege/{{ auftrag.id }}">→ Kundendaten auf der Auftragsseite ergänzen</a>{% endif %}
   </div>
@@ -39,7 +61,7 @@
 {% if meldung == "email_ok" %}
   <div class="hinweis ok">✉️ E-Mail an den Kunden wurde verschickt.</div>
 {% elif meldung == "email_fehler" %}
-  <div class="hinweis fehler">❌ Die E-Mail konnte nicht verschickt werden. Bitte Link kopieren oder per WhatsApp schicken.</div>
+  <div class="hinweis warnung">Die E-Mail konnte gerade nicht verschickt werden. Bitte Link kopieren oder per WhatsApp schicken.</div>
 {% endif %}
 
 {#
@@ -61,7 +83,11 @@
   <div class="hinweis info">📝 <b>Entwurf</b> – der Kunde sieht ihn noch nicht. Zeilen prüfen und ändern,
     dann unten auf „An Kunden senden“ klicken.</div>
 
+{% elif storniert %}
+  {# oben schon erklaert #}
 {% elif kva.kunde_entscheidung is none %}
+  {# Live: Antwortet der Kunde, laedt die Seite sich von selbst neu (app.js) #}
+  <span hidden data-live-url="/meister/auftraege/{{ auftrag.id }}/zustand" data-zustand="{{ zustand }}"></span>
   <div class="hinweis warnung">📨 <b>An den Kunden gesendet – wartet auf Antwort.</b>
     Bis der Kunde antwortet, ist der KVA gesperrt.</div>
 
@@ -111,10 +137,12 @@
   <div class="hinweis fehler">❌ <b>{{ kunde.name }} hat abgelehnt</b> am {{ kva.kunde_entschieden_am | ortszeit }}{% if kva.telefonisch %} (am Telefon){% endif %}.
     {% if kva.kunde_nachricht %}<br>Nachricht: „{{ kva.kunde_nachricht }}“{% endif %}
   </div>
+  {% if not kva.ersetzt_durch_id %}
   <form method="post" action="/meister/kva/{{ kva.id }}/ueberarbeiten"
         onsubmit="return confirm('Eine neue Version zum Bearbeiten anlegen? Danach schickst du dem Kunden einen neuen Link.')">
     <button type="submit" class="gross">✏️ Überarbeiten (neue Version anlegen)</button>
   </form>
+  {% endif %}
 
 {% else %}
   <div class="hinweis ok">✅ <b>{{ kunde.name }} hat zugestimmt</b> am {{ kva.kunde_entschieden_am | ortszeit }}{% if kva.telefonisch %} (am Telefon){% endif %}.
@@ -137,23 +165,34 @@
   Welche KVA-Nummer, welcher MwSt.-Satz, welcher Stundensatz.
 -->
 <table id="kva-tabelle" data-kva-id="{{ kva.id }}" data-mwst="{{ kva.mwst_prozent }}"
-       data-stundensatz="{{ werkstatt.stundensatz_cent }}" data-stand="{{ kva.stand }}">
+       data-stundensatz="{{ werkstatt.stundensatz_cent }}" data-aw-preis="{{ werkstatt.aw_preis_cent }}" data-aw-pro-stunde="{{ werkstatt.aw_pro_stunde }}"
+       data-arbeitseinheit="{{ werkstatt.arbeitseinheit }}" data-stand="{{ kva.stand }}">
   <thead>
     <tr>
-      <th>Bezeichnung</th><th>Menge</th><th>Einheit</th><th>Einzelpreis €</th><th>Summe</th><th></th>
+      <th>Bezeichnung</th><th>Art.-Nr.</th><th>Menge</th><th>Einheit</th><th>Einzelpreis €</th><th>Summe</th><th></th>
     </tr>
   </thead>
   <tbody>
     {% for p in positionen %}
-      <tr data-position-id="{{ p.id }}">
-        <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ p.bezeichnung }}" {% if gesperrt %}disabled{% endif %}></td>
-        <td data-label="Menge"><input name="menge" type="number" step="0.1" min="0" value="{{ p.menge | menge | replace(',', '.') }}"
+      <tr data-position-id="{{ p.id }}" data-art="{{ p.art.value }}" {% if p.preis_fehlt %}class="preis-fehlt"{% endif %}>
+        <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ p.bezeichnung }}" {% if gesperrt %}disabled{% endif %}>
+          {% if p.preis_fehlt %}<span class="fehlt-text">Preis fehlt, bitte ergänzen</span>{% endif %}</td>
+        <td data-label="Art.-Nr." class="spalte-artnr"><input name="artikelnummer" value="{{ p.artikelnummer or '' }}" {% if gesperrt %}disabled{% endif %}
+                   placeholder="{{ '–' if gesperrt else 'optional' }}"></td>
+        <td data-label="Menge" class="spalte-menge"><input name="menge" type="number" step="0.1" min="0" value="{{ p.menge | menge | replace(',', '.') }}"
                    inputmode="decimal" {% if gesperrt %}disabled{% endif %}></td>
-        <td data-label="Einheit">{{ p.einheit }}</td>
-        <td data-label="Einzelpreis €"><input name="einzelpreis" value="{{ p.einzelpreis_cent | euro_ohne_zeichen }}"
+        <td data-label="Einheit" class="spalte-einheit">
+          {% if p.art.value == "arbeit" and p.einheit in ("Std", "AW") and werkstatt.aw_preis_cent > 0 and not gesperrt %}
+            <select name="einheit" title="Stunden oder Arbeitswerte">
+              <option value="Std" {% if p.einheit == "Std" %}selected{% endif %}>Std</option>
+              <option value="AW" {% if p.einheit == "AW" %}selected{% endif %}>AW</option>
+            </select>
+          {% else %}{{ p.einheit }}{% endif %}
+        </td>
+        <td data-label="Einzelpreis €" class="spalte-preis"><input name="einzelpreis" value="{{ p.einzelpreis_cent | euro_ohne_zeichen }}"
                    inputmode="decimal" {% if gesperrt %}disabled{% endif %}></td>
         <td data-label="Summe" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>
-        <td>{% if not gesperrt %}<button class="loeschen" title="Zeile löschen">🗑</button>{% endif %}</td>
+        <td>{% if not gesperrt %}<button class="loeschen" title="Zeile löschen" aria-label="Zeile löschen">🗑</button>{% endif %}</td>
       </tr>
     {% endfor %}
   </tbody>
@@ -174,12 +213,20 @@
 
 <p id="speicher-status" class="klein"></p>
 
+<p>
+  <a class="knopf" href="/meister/kva/{{ kva.id }}.pdf" target="_blank" rel="noopener">📄 KVA als PDF (ansehen / drucken)</a>
+</p>
+
 {% if not gesperrt %}
   <form id="freigeben-formular" method="post" action="/meister/kva/{{ kva.id }}/freigeben">
     {# Stand mitschicken: hat inzwischen jemand anders geaendert, wird NICHT gesendet #}
     <input type="hidden" name="stand" id="stand-feld" value="{{ kva.stand }}">
     <button type="submit" class="gross">📨 An Kunden senden</button>
   </form>
-  <script src="/static/kva.js"></script>
+  <form method="post" action="/meister/kva/{{ kva.id }}/loeschen" style="margin-top:18px;text-align:center"
+        onsubmit="return confirm('Diesen Entwurf wirklich löschen? Der Kunde hat ihn noch nicht gesehen.')">
+    <button type="submit" class="leise">Entwurf löschen</button>
+  </form>
+  <script src="/static/kva.js?v=4"></script>
 {% endif %}
 {% endblock %}

@@ -22,7 +22,8 @@ def freigegebener_kva(client, session):
 
 def test_token_erst_nach_freigabe(client, session):
     auftrag, belaege = lege_auftrag_an(session)
-    app.dependency_overrides[hole_ki] = lambda: fake_ki_mit_vorschlag({"teile": [], "arbeit": []})
+    app.dependency_overrides[hole_ki] = lambda: fake_ki_mit_vorschlag({
+        "teile": [{"preisposition_id": belaege.id, "menge": 1}], "arbeit": []})
     kva = client.post(f"/auftraege/{auftrag.id}/kva", json={}).json()
     assert kva["kunden_token"] is None
     kva = client.post(f"/kva/{kva['id']}/freigeben").json()

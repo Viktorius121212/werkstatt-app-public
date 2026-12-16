@@ -23,7 +23,7 @@
   <tbody>
     {% for p in positionen %}
       <tr>
-        <td data-label="Bezeichnung">{{ p.bezeichnung }}</td>
+        <td data-label="Bezeichnung">{{ p.bezeichnung }}{% if p.artikelnummer %}<br><span class="klein">Art.-Nr. {{ p.artikelnummer }}</span>{% endif %}</td>
         <td data-label="Menge">{{ p.menge | menge }} {{ p.einheit }}</td>
         <td data-label="Einzelpreis">{{ p.einzelpreis_cent | euro }}</td>
         <td data-label="Gesamt" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>

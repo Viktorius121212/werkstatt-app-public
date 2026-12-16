@@ -1,92 +1,314 @@
-/* Aussehen aller Seiten. Bewusst schlicht: gross genug fuer Finger auf dem Handy. */
+/* Aussehen aller Seiten.
+   Zwei Looks: "Werkhalle" (hell, orange) und "Carbon" (dunkel, Kohlefaser, tuerkis).
+   Welcher gilt, steht oben im <html data-aussehen="...">: werkhalle, carbon oder auto
+   (auto = wie das Handy/der PC eingestellt ist, hell oder dunkel).
+   Alle Farben stehen als Variablen (--name) ganz oben, der Rest benutzt nur die Variablen.
+   Bewusst gross genug fuer Finger auf dem Handy. */
 
+/* Schrift liegt im Projekt (kein Google-Server noetig, gut fuer den Datenschutz) */
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(schrift/barlow-400.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(schrift/barlow-600.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 700; font-display: swap; src: url(schrift/barlow-700.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(schrift/barlow-condensed-700.woff2) format("woff2"); }
+
+/* ---------- Farben: Werkhalle (Standard) ---------- */
+:root {
+  color-scheme: light;
+  --grund: #f3f4f6;            /* Seitenhintergrund */
+  --text: #1c1f23;
+  --text-leise: #5d6570;
+  --leiste: #202428;           /* Menueleiste oben */
+  --leiste-text: #eef0f2;
+  --akzent: #f26b1d;           /* Orange: wichtige Knoepfe */
+  --akzent-text: #ffffff;
+  --akzent-dunkel: #d4560c;
+  --link: #b8480a;
+  --karte: #ffffff;
+  --linie: #dfe2e6;
+  --knopf: #e4e7eb;
+  --knopf-hover: #d6dadf;
+  --feld: #ffffff;
+  --feld-aus: #f0f1f3;
+  --kopf-tabelle: #eceff2;
+  --schatten: 0 1px 3px rgba(0, 0, 0, .08);
+  --muster: url(zahnraeder.svg);
+  --muster-groesse: 520px;
+  /* Hinweis-Kaesten */
+  --gelb: #fff4cc; --gelb-rand: #e6c34d; --gelb-text: #5c4500;
+  --gruen: #d6f3dd; --gruen-rand: #5fb173; --gruen-text: #185c2b;
+  --rot: #fde1de; --rot-rand: #d9534f; --rot-text: #7c1d1d;
+  --blau: #e3edfb; --blau-rand: #8fb1e3; --blau-text: #1d3d6b;
+  --orange: #ffe3c9; --orange-text: #7a3a00;
+}
+
+/* ---------- Farben: Carbon (dunkel) ---------- */
+html[data-aussehen="carbon"] {
+  color-scheme: dark;
+  --grund: #121417; --text: #e8eaed; --text-leise: #9aa3ad;
+  --leiste: #0b0c0e; --leiste-text: #e8eaed;
+  --akzent: #22c3a6; --akzent-text: #04211b; --akzent-dunkel: #1aa58c; --link: #4fd8bf;
+  --karte: #1d2126; --linie: #31373e; --knopf: #2a3037; --knopf-hover: #353c45;
+  --feld: #15181c; --feld-aus: #1a1d21; --kopf-tabelle: #262b31;
+  --schatten: 0 2px 8px rgba(0, 0, 0, .45);
+  --muster: none;
+  --gelb: #3b3110; --gelb-rand: #8a7224; --gelb-text: #ffe08a;
+  --gruen: #12331f; --gruen-rand: #2f7a4a; --gruen-text: #9be6b5;
+  --rot: #3d1715; --rot-rand: #9b3a35; --rot-text: #ffb4ad;
+  --blau: #142438; --blau-rand: #34567f; --blau-text: #b6d2f5;
+  --orange: #432810; --orange-text: #ffc590;
+}
+/* "Automatisch": dunkel, wenn das Geraet auf Dunkelmodus steht (gleiche Werte wie Carbon) */
+@media (prefers-color-scheme: dark) {
+  html[data-aussehen="auto"] {
+    color-scheme: dark;
+    --grund: #121417; --text: #e8eaed; --text-leise: #9aa3ad;
+    --leiste: #0b0c0e; --leiste-text: #e8eaed;
+    --akzent: #22c3a6; --akzent-text: #04211b; --akzent-dunkel: #1aa58c; --link: #4fd8bf;
+    --karte: #1d2126; --linie: #31373e; --knopf: #2a3037; --knopf-hover: #353c45;
+    --feld: #15181c; --feld-aus: #1a1d21; --kopf-tabelle: #262b31;
+    --schatten: 0 2px 8px rgba(0, 0, 0, .45);
+    --muster: none;
+    --gelb: #3b3110; --gelb-rand: #8a7224; --gelb-text: #ffe08a;
+    --gruen: #12331f; --gruen-rand: #2f7a4a; --gruen-text: #9be6b5;
+    --rot: #3d1715; --rot-rand: #9b3a35; --rot-text: #ffb4ad;
+    --blau: #142438; --blau-rand: #34567f; --blau-text: #b6d2f5;
+    --orange: #432810; --orange-text: #ffc590;
+  }
+}
+
+/* Kohlefaser-Gewebe: nur aus Farbverlaeufen gebaut, kein Bild noetig.
+   Darueber ein leichter Glanz von oben, wie bei echtem lackiertem Carbon. */
+.carbon-gewebe,
+html[data-aussehen="carbon"] body,
+html[data-aussehen="carbon"] header {
+  background-color: #101214;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 360px),
+    linear-gradient(27deg, #0c0d0f 5px, transparent 5px),
+    linear-gradient(207deg, #0c0d0f 5px, transparent 5px),
+    linear-gradient(27deg, #26292e 5px, transparent 5px),
+    linear-gradient(207deg, #26292e 5px, transparent 5px),
+    linear-gradient(90deg, #16181b 10px, transparent 10px),
+    linear-gradient(#1b1e22 25%, #131518 25%, #131518 50%, transparent 50%, transparent 75%, #2a2e33 75%, #2a2e33);
+  background-size: 100% 100vh, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px;
+  background-position: 0 0, 0 5px, 10px 0, 0 10px, 10px 5px, 0 0, 0 0;
+  background-repeat: no-repeat, repeat, repeat, repeat, repeat, repeat, repeat;
+}
+html[data-aussehen="carbon"] header { background-size: 100% 100%, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px; }
+@media (prefers-color-scheme: dark) {
+  html[data-aussehen="auto"] body,
+  html[data-aussehen="auto"] header {
+    background-color: #101214;
+    background-image:
+      linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 360px),
+      linear-gradient(27deg, #0c0d0f 5px, transparent 5px),
+      linear-gradient(207deg, #0c0d0f 5px, transparent 5px),
+      linear-gradient(27deg, #26292e 5px, transparent 5px),
+      linear-gradient(207deg, #26292e 5px, transparent 5px),
+      linear-gradient(90deg, #16181b 10px, transparent 10px),
+      linear-gradient(#1b1e22 25%, #131518 25%, #131518 50%, transparent 50%, transparent 75%, #2a2e33 75%, #2a2e33);
+    background-size: 100% 100vh, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px, 20px 20px;
+    background-position: 0 0, 0 5px, 10px 0, 0 10px, 10px 5px, 0 0, 0 0;
+    background-repeat: no-repeat, repeat, repeat, repeat, repeat, repeat, repeat;
+  }
+  html[data-aussehen="auto"] header { background-size: 100% 100%, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px, 14px 14px; }
+}
+/* Karten im Carbon-Look leicht durchscheinend, damit das Gewebe am Rand durchschimmert */
+html[data-aussehen="carbon"] .karte, html[data-aussehen="carbon"] table, html[data-aussehen="carbon"] .summen { background-color: rgba(29, 33, 38, .94); }
+@media (prefers-color-scheme: dark) {
+  html[data-aussehen="auto"] .karte, html[data-aussehen="auto"] table, html[data-aussehen="auto"] .summen { background-color: rgba(29, 33, 38, .94); }
+}
+
+/* ---------- Grundaufbau ---------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
 body {
-  font-family: system-ui, sans-serif;
+  font: 16px/1.5 Barlow, system-ui, "Segoe UI", sans-serif;
   margin: 0;
-  background: #f4f5f7;
-  color: #222;
+  background: var(--grund) var(--muster) no-repeat right -80px top 40px / var(--muster-groesse);
+  background-attachment: fixed;
+  color: var(--text);
+  min-height: 100vh;
 }
-header { background: #1f3a5f; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-nav a { color: #dbe6f5; text-decoration: none; font-size: 0.95em; }
-nav a:hover { color: white; }
-button.abmelden { background: none; color: #dbe6f5; padding: 0; font-size: 0.95em; }
-.angemeldet { color: white; font-weight: bold; font-size: 0.95em; margin-left: 10px; }
-select { font: inherit; padding: 8px; border: 1px solid #bbb; border-radius: 6px; width: 100%; }
-h3 { margin: 16px 0 4px; font-size: 1em; color: #1f3a5f; }
-.logo { color: white; text-decoration: none; font-weight: bold; font-size: 1.2em; }
-main { max-width: 900px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 1.4em; }
+a { color: var(--link); }
+h1, h2, h3 { font-family: "Barlow Condensed", Barlow, system-ui, sans-serif; font-weight: 700; line-height: 1.1; }
+h1 { font-size: 1.9em; margin: 8px 0 14px; }
+h2 { font-size: 1.4em; margin: 22px 0 10px; }
+h3 { margin: 16px 0 6px; font-size: 1.15em; }
+main { max-width: 960px; margin: 0 auto; padding: 18px 16px 40px; }
+.klein { font-size: .88em; color: var(--text-leise); }
+code { background: var(--knopf); padding: 1px 5px; border-radius: 4px; }
 
-/* Karten (Auftragsliste, Infos) */
-.karte {
-  display: block;
-  background: white;
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 10px;
-  color: inherit;
-  text-decoration: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+/* ---------- Menueleiste ---------- */
+header {
+  background: var(--leiste); color: var(--leiste-text);
+  padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+  border-bottom: 4px solid var(--akzent);
+  position: sticky; top: 0; z-index: 10;
 }
-a.karte:hover { background: #eef3fa; }
+.logo { display: flex; align-items: center; gap: 8px; color: var(--leiste-text); text-decoration: none;
+        font: 700 1.35em "Barlow Condensed", Barlow, sans-serif; letter-spacing: .2px; }
+.logo svg { width: 28px; height: 28px; fill: var(--akzent); flex: none; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; flex: 1; }
+nav a { color: var(--leiste-text); text-decoration: none; font-weight: 600; font-size: .98em; opacity: .9;
+        padding: 6px 0; border-bottom: 2px solid transparent; }
+nav a:hover { opacity: 1; border-bottom-color: var(--akzent); }
+nav a.aktiv { color: var(--akzent); border-bottom-color: var(--akzent); opacity: 1; }
+.nav-rechts { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.angemeldet { font-size: .92em; opacity: .85; }
+button.abmelden { background: none; color: var(--leiste-text); padding: 6px 0; font-size: .95em; font-weight: 600; opacity: .9; }
+button.abmelden:hover { background: none; opacity: 1; }
+.menue-knopf { display: none; margin-left: auto; background: none; color: var(--leiste-text); padding: 6px; }
+.menue-knopf svg { width: 28px; height: 28px; stroke: currentColor; }
+@media (max-width: 760px) {
+  .menue-knopf { display: block; }
+  nav { display: none; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 0; }
+  header.offen nav { display: flex; }
+  nav a { padding: 10px 2px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  .nav-rechts { margin: 6px 0 0; justify-content: space-between; }
+}
+
+/* ---------- Karten ---------- */
+.karte {
+  display: block; background: var(--karte); border: 1px solid var(--linie); border-radius: 10px;
+  padding: 12px 16px; margin-bottom: 10px; color: inherit; text-decoration: none; box-shadow: var(--schatten);
+}
+a.karte { color: inherit; transition: border-color .15s, transform .15s; }
+a.karte:hover { border-color: var(--akzent); }
+.karte h2:first-child, .karte h3:first-child { margin-top: 2px; }
+.karte.neu { border-left: 5px solid var(--rot-rand); }
+.karte-kopf { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kennzeichen { font-weight: 700; font-size: 1.1em; }
 
 /* Status-Schildchen */
-.status { white-space: nowrap; font-size: 0.75em; padding: 2px 8px; border-radius: 10px; background: #ddd; vertical-align: middle; }
-.status-kva_erstellt { background: #fff3c4; }
-.status-gesendet { background: #ffe0b2; }
-.status-freigegeben { background: #c8f0d0; }
-.status-abgelehnt { background: #f8c8c8; }
-.status-abgerechnet { background: #cfe0ff; }
+.status { white-space: nowrap; font-size: .78em; font-weight: 600; padding: 3px 10px; border-radius: 20px;
+          background: var(--knopf); color: var(--text); vertical-align: middle; }
+.status-kva_erstellt { background: var(--gelb); color: var(--gelb-text); }
+.status-gesendet { background: var(--orange); color: var(--orange-text); }
+.status-freigegeben { background: var(--gruen); color: var(--gruen-text); }
+.status-abgelehnt, .status-storniert { background: var(--rot); color: var(--rot-text); }
+.status-abgerechnet { background: var(--blau); color: var(--blau-text); }
+.status-neu { background: var(--rot-rand); color: #fff; }
 
-/* Hinweise oben auf der KVA-Seite */
-.hinweis { padding: 12px 16px; border-radius: 8px; margin-bottom: 12px; }
-.warnung { background: #fff3c4; border: 1px solid #e0c050; }
-.ok { background: #c8f0d0; border: 1px solid #60b070; }
+/* Hinweise */
+.hinweis { padding: 12px 16px; border-radius: 10px; margin-bottom: 12px; border: 1px solid transparent; }
+.warnung { background: var(--gelb); border-color: var(--gelb-rand); color: var(--gelb-text); }
+.ok { background: var(--gruen); border-color: var(--gruen-rand); color: var(--gruen-text); }
+.fehler { background: var(--rot); border-color: var(--rot-rand); color: var(--rot-text); }
+.hinweis.info { background: var(--blau); border-color: var(--blau-rand); color: var(--blau-text); }
+.hinweis.neu { display: block; background: var(--rot); border-color: var(--rot-rand); color: var(--rot-text); text-decoration: none; }
+.hinweis a { color: inherit; font-weight: 600; }
+.zaehler { background: #e74c3c; color: #fff; border-radius: 10px; padding: 0 7px; font-size: .85em; font-weight: 700; }
 
-/* Formulare und Knoepfe */
-textarea, input { font: inherit; padding: 8px; border: 1px solid #bbb; border-radius: 6px; width: 100%; box-sizing: border-box; }
-input:disabled { background: #f0f0f0; color: #555; border-color: #ddd; }
-button { font: inherit; padding: 8px 14px; border: none; border-radius: 6px; background: #dde3ea; cursor: pointer; }
-button.gross { background: #1f6feb; color: white; padding: 14px; width: 100%; margin-top: 10px; font-size: 1.1em; }
-button.loeschen { background: none; font-size: 1.2em; }
-button.rot { background: #c0392b; }
-a.knopf { display: inline-block; padding: 10px 14px; border-radius: 6px; background: #dde3ea; color: inherit; text-decoration: none; margin: 4px 4px 4px 0; }
-a.knopf.whatsapp { background: #25d366; color: white; }
-.zeile { display: flex; gap: 8px; align-items: center; }
-.zeile input { flex: 1; }
-.fehler { background: #f8c8c8; border: 1px solid #c0392b; }
-label { display: block; margin-top: 8px; font-size: 0.9em; color: #444; }
-.raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 12px; }
-details summary { cursor: pointer; }
+/* ---------- Formulare und Knoepfe ---------- */
+textarea, input, select {
+  font: inherit; padding: 10px; border: 1px solid var(--linie); border-radius: 8px; width: 100%;
+  background: var(--feld); color: var(--text); min-height: 44px;
+}
+textarea:focus, input:focus, select:focus { outline: 2px solid var(--akzent); outline-offset: 0; border-color: var(--akzent); }
+input:disabled, textarea:disabled, select:disabled { background: var(--feld-aus); color: var(--text-leise); }
+label { display: block; margin-top: 8px; font-size: .9em; color: var(--text-leise); }
+label input, label select, label textarea { margin-top: 3px; color: var(--text); }
+button {
+  font: inherit; font-weight: 600; padding: 9px 16px; border: none; border-radius: 8px; min-height: 44px;
+  background: var(--knopf); color: var(--text); cursor: pointer;
+}
+button:hover { background: var(--knopf-hover); }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
+button:disabled { opacity: .6; cursor: wait; }
+button.gross, button.haupt { background: var(--akzent); color: var(--akzent-text); }
+button.gross { padding: 14px; width: 100%; margin-top: 12px; font-size: 1.1em; }
+button.gross:hover, button.haupt:hover { background: var(--akzent-dunkel); }
+button.loeschen { background: none; font-size: 1.2em; padding: 6px 10px; }
+button.rot, button.gross.rot { background: #c0392b; color: #fff; }
+button.rot:hover { background: #a93226; }
+button.leise { background: none; color: var(--text-leise); text-decoration: underline; padding: 6px 4px; min-height: 0; }
+button.leise:hover { background: none; color: var(--text); }
+a.knopf { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 8px; min-height: 44px;
+          background: var(--knopf); color: var(--text); text-decoration: none; margin: 4px 6px 4px 0; font-weight: 600; }
+a.knopf:hover { background: var(--knopf-hover); }
+a.knopf.haupt { background: var(--akzent); color: var(--akzent-text); }
+a.knopf.haupt:hover { background: var(--akzent-dunkel); }
+a.knopf.aktiv { background: var(--text); color: var(--grund); }
+a.knopf.whatsapp { background: #25d366; color: #06301a; }
+.zeile { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.zeile input { flex: 1; min-width: 160px; }
+.raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
+details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.knopfreihe { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.knopfreihe form { margin: 0; }
+.knopfreihe button { margin: 0; }
 
-/* KVA-Tabelle */
-table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; }
-th, td { padding: 6px; text-align: left; }
-th { background: #e8ecf1; font-size: 0.85em; }
-td.zeilensumme { white-space: nowrap; text-align: right; }
+/* Befund mit Mikrofon-Knopf */
+.diktat { position: relative; }
+.diktat textarea { padding-right: 60px; }
+.mikro { position: absolute; right: 8px; bottom: 10px; width: 44px; height: 44px; border-radius: 50%; padding: 0;
+         background: var(--akzent); color: var(--akzent-text); display: grid; place-items: center; }
+.mikro svg { width: 22px; height: 22px; fill: currentColor; }
+.mikro.hoert { background: #e74c3c; color: #fff; animation: puls 1.2s infinite; }
+.mikro[hidden] { display: none; }
+.diktat-status { font-size: .85em; color: var(--text-leise); min-height: 1.3em; margin-top: 4px; }
+@keyframes puls { 50% { box-shadow: 0 0 0 8px rgba(231, 76, 60, .25); } }
 
-.summen { background: white; border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+/* Ladeanzeige "Kostenvoranschlag wird erstellt" */
+.lade { display: inline-block; width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent;
+        border-radius: 50%; vertical-align: -3px; margin-right: 8px; animation: drehen .8s linear infinite; }
+@keyframes drehen { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lade, .mikro.hoert { animation: none; } }
+
+/* ---------- KVA-Tabelle ---------- */
+table { width: 100%; border-collapse: collapse; background: var(--karte); border-radius: 10px; overflow: hidden;
+        border: 1px solid var(--linie); box-shadow: var(--schatten); }
+th, td { padding: 8px; text-align: left; vertical-align: middle; }
+th { background: var(--kopf-tabelle); font-size: .85em; color: var(--text-leise); font-weight: 600; }
+tbody tr + tr td { border-top: 1px solid var(--linie); }
+td.zeilensumme { white-space: nowrap; text-align: right; font-weight: 600; }
+td input, td select { min-height: 40px; padding: 7px; }
+td.spalte-menge { width: 90px; }
+td.spalte-einheit { width: 92px; }
+td.spalte-preis { width: 120px; }
+td.spalte-artnr { width: 130px; }
+tr.preis-fehlt td { background: var(--gelb); }
+tr.preis-fehlt .fehlt-text { color: var(--gelb-text); font-size: .8em; font-weight: 600; display: block; margin-top: 2px; }
+.summen { background: var(--karte); border: 1px solid var(--linie); border-radius: 10px; padding: 12px 16px; margin: 12px 0; box-shadow: var(--schatten); }
 .summen div { display: flex; justify-content: space-between; padding: 2px 0; }
-.summen .brutto { font-weight: bold; font-size: 1.2em; border-top: 1px solid #ccc; margin-top: 4px; padding-top: 6px; }
-.klein { font-size: 0.85em; color: #666; }
+.summen .brutto { font-weight: 700; font-size: 1.25em; border-top: 1px solid var(--linie); margin-top: 6px; padding-top: 8px; }
 
 /* Handy (schmaler als 600 Pixel): jede Tabellenzeile wird eine Karte */
 @media (max-width: 600px) {
+  h1 { font-size: 1.6em; }
   thead { display: none; }
-  table, tbody, tr, td { display: block; width: 100%; box-sizing: border-box; }
-  tr { margin-bottom: 10px; padding: 8px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); background: white; }
+  table { background: none; border: 0; box-shadow: none; }
+  table, tbody, tr, td { display: block; width: 100% !important; }
+  tr { margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; box-shadow: var(--schatten);
+       background: var(--karte); border: 1px solid var(--linie); }
+  tbody tr + tr td { border-top: 0; }
+  tr.preis-fehlt { background: var(--gelb); }
   td { padding: 4px 0; }
-  td.zeilensumme { text-align: left; font-weight: bold; }
-  /* Spaltenname klein ueber jedes Feld schreiben (steht in data-label) */
-  td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75em; color: #666; }
+  td.zeilensumme { text-align: left; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: .75em; color: var(--text-leise); }
+  /* Nur-Lesen-Tabellen (Kunde, Rechnung): kompakt, oben Name und Summe, darunter Menge und Preis */
+  table.nur-lesen tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  table.nur-lesen td::before { display: none; }
+  table.nur-lesen td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  table.nur-lesen td.zeilensumme { grid-column: 2; grid-row: 1; text-align: right; }
+  table.nur-lesen td:nth-child(2) { grid-column: 1; grid-row: 2; font-size: .9em; color: var(--text-leise); }
+  table.nur-lesen td:nth-child(3) { grid-column: 2; grid-row: 2; font-size: .9em; color: var(--text-leise); text-align: right; }
+  table.nur-lesen td:nth-child(3)::before { display: inline; content: "je "; font-size: 1em; color: inherit; }
 }
 
-/* Neue Kundenantwort: roter Zaehler im Menue und Hinweis-Leiste */
-.zaehler { background: #e74c3c; color: white; border-radius: 10px; padding: 0 7px; font-size: 0.85em; font-weight: bold; }
-.hinweis.neu { display: block; background: #fde2df; border: 1px solid #e74c3c; color: inherit; text-decoration: none; }
-.karte.neu { border-left: 5px solid #e74c3c; }
-.status-neu { background: #e74c3c; color: white; }
-.hinweis.info { background: #e3edfb; border: 1px solid #8fb1e3; }
-.pdf-vorschau { width: 100%; height: 80vh; border: 1px solid #ccc; border-radius: 8px; background: white; }
-a.knopf.aktiv { background: #1f3a5f; color: white; }
+.pdf-vorschau { width: 100%; height: 80vh; border: 1px solid var(--linie); border-radius: 10px; background: #fff; }
+pre.protokoll { white-space: pre-wrap; font-size: .8em; background: var(--feld-aus); padding: 10px; border-radius: 8px; overflow-x: auto; }
+
+/* Auswahl des Aussehens in den Einstellungen */
+.aussehen-wahl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.aussehen-wahl label { margin: 0; cursor: pointer; }
+.aussehen-wahl input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.aussehen-wahl .probe { display: block; border: 2px solid var(--linie); border-radius: 10px; overflow: hidden; color: var(--text); }
+.aussehen-wahl input:checked + .probe { border-color: var(--akzent); box-shadow: 0 0 0 3px var(--akzent); }
+.aussehen-wahl input:focus-visible + .probe { outline: 3px solid var(--akzent); outline-offset: 2px; }
+.probe .bild { display: block; height: 64px; }
+.probe .name { display: block; padding: 6px 10px; font-weight: 600; background: var(--karte); }
+.probe-werkhalle .bild { background: #f3f4f6 url(zahnraeder.svg) no-repeat right -30px top -20px / 140px; border-top: 16px solid #202428; box-shadow: inset 0 3px 0 #f26b1d; }
+.probe-carbon .bild { border-top: 16px solid #0b0c0e; box-shadow: inset 0 3px 0 #22c3a6; background-size: 100% 100%, 12px 12px, 12px 12px, 12px 12px, 12px 12px, 12px 12px, 12px 12px; }
+.probe-auto .bild { background: linear-gradient(105deg, #f3f4f6 50%, #131518 50%); border-top: 16px solid #202428; }

@@ -6,7 +6,7 @@ So stoeren sich Tests nicht gegenseitig und die echte werkstatt.db bleibt unberu
 
 Fixtures (pytest gibt sie jedem Test, der sie als Parameter nennt):
     session          Datenbank-Gespraech
-    werkstatt        "Testwerkstatt" mit Nutzer meister@test.de / Passwort "geheim123"
+    werkstatt        "Testwerkstatt" mit Nutzer meister@test.de / Passwort "geheim123" (Chef)
     client           Test-Browser, schon als meister@test.de angemeldet
     anonym           Test-Browser OHNE Anmeldung (wie ein Kunde)
 """
@@ -43,7 +43,7 @@ def werkstatt(session):
     werkstatt = Werkstatt(name="Testwerkstatt", email="t@example.com", stundensatz_cent=10000)
     session.add(werkstatt)
     session.commit()
-    session.add(Nutzer(werkstatt_id=werkstatt.id, email=TEST_EMAIL,
+    session.add(Nutzer(werkstatt_id=werkstatt.id, email=TEST_EMAIL, rolle="chef",
                        passwort_hash=passwort_hashen(TEST_PASSWORT)))
     session.commit()
     session.refresh(werkstatt)

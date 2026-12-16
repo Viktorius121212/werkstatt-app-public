@@ -31,8 +31,15 @@ def neue_antworten(request) -> dict:
 
 
 def angemeldet(request) -> dict:
-    """Name des angemeldeten Nutzers fuer das Menue ("👤 Hans"), sonst leer."""
-    return {"angemeldet": getattr(request.state, "angemeldet", "")}
+    """Name des angemeldeten Nutzers fuer das Menue ("👤 Hans"), sonst leer.
+    Dazu: Ist er Chef? Betreiber? Welches Aussehen hat er gewaehlt?"""
+    nutzer = getattr(request.state, "nutzer", None)
+    return {
+        "angemeldet": getattr(request.state, "angemeldet", ""),
+        "ist_chef": nutzer is not None and nutzer.rolle == "chef",
+        "ist_betreiber": nutzer is not None and nutzer.betreiber,
+        "aussehen": nutzer.aussehen if nutzer is not None else "werkhalle",
+    }
 
 
 # Ordner mit den Schablonen (app/templates)
@@ -74,6 +81,7 @@ STATUS_TEXT = {
     "abgelehnt": "Vom Kunden abgelehnt",
     "erledigt": "Erledigt",
     "abgerechnet": "Abgerechnet",
+    "storniert": "Storniert",
 }
 templates.env.globals["STATUS_TEXT"] = STATUS_TEXT
 

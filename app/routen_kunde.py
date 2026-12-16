@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
+from app import fehlerprotokoll
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
 from app.kundenlink import basis_url, jetzt
@@ -45,6 +46,9 @@ def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
         raise HTTPException(409, "Dieser Kostenvoranschlag wurde durch eine neue Version ersetzt.")
     if kva.kunde_entscheidung is not None:
         raise HTTPException(409, "Der Kunde hat schon entschieden.")
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    if auftrag.status == Auftragsstatus.STORNIERT:
+        raise HTTPException(409, "Dieser Auftrag wurde storniert.")
     kva.kunde_entscheidung = entscheidung
     kva.kunde_entschieden_am = jetzt()
     kva.kunde_nachricht = (nachricht or "").strip() or None
@@ -52,7 +56,6 @@ def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
     # Meister soll die Antwort bemerken (Zaehler oben im Menue). Telefonisch weiss er es ja schon.
     kva.antwort_ungelesen = not telefonisch
 
-    auftrag = session.get(Auftrag, kva.auftrag_id)
     if entscheidung == KundenEntscheidung.ANGENOMMEN:
         auftrag.status = Auftragsstatus.FREIGEGEBEN
     else:
@@ -84,7 +87,8 @@ def werkstatt_benachrichtigen(request: Request, session: Session,
         email_senden(werkstatt.email, f"KVA {fahrzeug.kennzeichen}: {wort.lower()}", text,
                      "Werkstatt-App", werkstatt.email)
     except Exception as fehler:
-        print(f"Benachrichtigung an die Werkstatt fehlgeschlagen: {fehler}")
+        fehlerprotokoll.melden(session, "E-Mail an Werkstatt", repr(fehler),
+                               werkstatt_id=kva.werkstatt_id)
 
 
 @router.get("/{token}")
@@ -100,6 +104,7 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
         "summen": summen_berechnen(positionen, kva.mwst_prozent),
         "token": token,
         "ersetzt": kva.ersetzt_durch_id is not None,
+        "storniert": auftrag.status == Auftragsstatus.STORNIERT,
     })
     # Der Link soll nicht ueber "Referer" an andere Seiten weitergegeben werden
     antwort.headers["Referrer-Policy"] = "no-referrer"
@@ -121,3 +126,10 @@ def kunde_lehnt_ab(token: str, request: Request, nachricht: str = Form(""),
     entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht)
     werkstatt_benachrichtigen(request, session, kva)
     return RedirectResponse(f"/k/{token}", status_code=303)
+
+
+@router.get("/{token}/kostenvoranschlag.pdf")
+def kunde_pdf(token: str, session: Session = Depends(hole_session)):
+    """Der Kunde kann seinen KVA als PDF speichern oder ausdrucken."""
+    from app.routen_oberflaeche import kva_pdf_antwort  # hier, damit es keinen Import-Kreis gibt
+    return kva_pdf_antwort(session, hole_kva_per_token(session, token), herunterladen=False)

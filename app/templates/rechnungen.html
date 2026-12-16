@@ -21,9 +21,11 @@
 
 {% for z in zeilen %}
   <a class="karte" href="/meister/rechnungen/{{ z.rechnung.id }}">
-    <strong>{{ z.rechnung.rechnungsnummer }}</strong> · {{ z.rechnung.rechnungsdatum.strftime("%d.%m.%Y") }}
-    <span style="float:right">{{ z.rechnung.brutto_cent | euro }}</span><br>
-    <small>{{ z.rechnung.kunde_name }} · {{ z.kennzeichen }}</small>
+    <div class="karte-kopf">
+      <span><strong>{{ z.rechnung.rechnungsnummer }}</strong> · {{ z.rechnung.rechnungsdatum.strftime("%d.%m.%Y") }}</span>
+      <b>{{ z.rechnung.brutto_cent | euro }}</b>
+    </div>
+    <small class="klein">{{ z.rechnung.kunde_name }} · {{ z.kennzeichen }}</small>
   </a>
 {% else %}
   {% if suche or von or bis %}
