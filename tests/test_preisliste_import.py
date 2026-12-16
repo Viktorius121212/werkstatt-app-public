@@ -181,3 +181,44 @@ def test_nur_chef_darf_importieren(client, session, werkstatt):
     assert tom.post("/meister/preisliste/import/uebernehmen",
                     data={"nehmen": ["0"], "bezeichnung": ["X"], "preis": ["1"]}).status_code == 403
     assert "Preisliste importieren" not in tom.get("/meister/preisliste").text
+
+
+# --- Tesseract finden (Windows: "fuer alle" oder "nur fuer mich" installiert) ------------------
+
+def test_tesseract_im_appdata_ordner_wird_gefunden(monkeypatch, tmp_path):
+    """Installer-Auswahl "Install just for me" legt Tesseract unter AppData ab, nicht in Programme."""
+    exe = tmp_path / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("TESSERACT_PFAD", raising=False)
+    monkeypatch.setattr(pi.shutil, "which", lambda name: None)
+    monkeypatch.setattr(pi, "_env_datei_wert", lambda name: "")
+    assert pi.tesseract_pfad() == str(exe)
+
+
+def test_tesseract_pfad_aus_env_datei(monkeypatch, tmp_path):
+    exe = tmp_path / "eigen" / "tesseract.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    monkeypatch.delenv("TESSERACT_PFAD", raising=False)
+    monkeypatch.setattr(pi, "_env_datei_wert", lambda name: str(exe))
+    assert pi.tesseract_kandidaten()[0] == str(exe)
+    assert pi.tesseract_pfad() == str(exe)
+
+
+def test_ohne_deutsch_klare_meldung(monkeypatch):
+    monkeypatch.setattr(pi, "tesseract_pfad", lambda: "/irgendwo/tesseract")
+    monkeypatch.setattr(pi, "tesseract_sprachen", lambda pfad: ["eng", "osd"])
+    try:
+        pi.texterkennung([])
+        raise AssertionError("haette einen Fehler geben muessen")
+    except pi.ImportFehler as fehler:
+        assert "ohne deutsche Sprache" in str(fehler)
+
+
+def test_pruef_befehl_laeuft(capsys):
+    from app import tesseract_pruefen
+    tesseract_pruefen.main()
+    ausgabe = capsys.readouterr().out
+    assert "Gesucht an diesen Stellen" in ausgabe
