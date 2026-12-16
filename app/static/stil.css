@@ -355,3 +355,34 @@ input.haken { width: 26px; height: 26px; min-height: 0; accent-color: var(--akze
 .qr-kasten { margin: 10px 0; }
 .qr { display: inline-block; background: #fff; padding: 8px; border-radius: 10px; margin-top: 6px; }
 .qr svg { display: block; width: 220px; height: auto; }
+
+label.schalter { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 1em; }
+label.schalter input { width: 24px; height: 24px; min-height: 0; accent-color: var(--akzent); }
+
+.kennzeichen-feld { display: flex; gap: 6px; margin-top: 3px; }
+.kennzeichen-feld select { width: 74px; flex: none; background: #1f4ea8; color: #fff; font-weight: 700; }
+.kennzeichen-feld input { flex: 1; margin: 0; font-weight: 600; letter-spacing: .04em; }
+
+/* --- Auswahl-Fenster: "An Kunden senden" und "Aus Preisliste wählen" --- */
+dialog.auswahl-dialog { border: none; border-radius: 12px; padding: 16px; width: min(520px, 94vw);
+  background: var(--karte); color: var(--text); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+dialog.auswahl-dialog::backdrop { background: rgba(0,0,0,.45); }
+.dialog-kopf { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 8px; }
+.dialog-kopf button { margin: 0; font-size: 1.2em; text-decoration: none; }
+.wege { display: grid; gap: 8px; margin-top: 8px; }
+.wege > button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; margin: 0;
+  width: 100%; font-size: 1.05em; padding: 12px 14px; }
+.wege > button .klein { font-weight: normal; color: inherit; opacity: .8; }
+.wege button.whatsapp { background: #25d366; color: #06301a; }
+.email-weg { display: flex; gap: 8px; flex-wrap: wrap; }
+.email-weg input { flex: 1 1 200px; margin: 0; }
+.email-weg button { margin: 0; }
+button.knopf.whatsapp { background: #25d366; color: #06301a; }
+.treffer-liste { list-style: none; padding: 0; margin: 8px 0 0; max-height: 50vh; overflow-y: auto; }
+.treffer-liste li { margin: 0 0 6px; }
+.treffer-liste button.treffer { display: flex; justify-content: space-between; gap: 10px; width: 100%; margin: 0;
+  text-align: left; background: var(--grund); color: var(--text); border: 1px solid var(--linie); font-weight: normal; }
+.treffer-liste button.treffer b { white-space: nowrap; }
+.fehlt-text .klein-knopf { margin: 4px 0 0; }
+.verlauf summary { cursor: pointer; font-weight: bold; }
+.verlauf-details { word-break: break-word; max-width: 360px; }

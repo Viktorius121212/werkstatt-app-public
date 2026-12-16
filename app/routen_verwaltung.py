@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, ist_chef, nur_chef,
                            nutzer_der_werkstatt)
 from app.datenbank import hole_session
+from app.kennzeichen import LAENDER, kennzeichen_schoen, land_pruefen  # noqa: F401
 from app.preisliste_import import (ImportFehler, datei_lesen, einheit_normal,
                                    mit_preisliste_abgleichen, preis_in_cent)
 from app.modelle import (Auftrag, Fahrzeug, Kunde, Nutzer, Positionsart, Preisposition,
@@ -100,7 +101,7 @@ def pruefe_zustaendig(session: Session, zustaendig_id: str, werkstatt: Werkstatt
 
 @router.post("/auftraege/neu")
 def auftrag_neu_speichern(
-    kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
+    kennzeichen: str = Form(...), land: str = Form("D"), marke: str = Form(""), modell: str = Form(""),
     fin: str = Form(""), km_stand: str = Form(""), erstzulassung: str = Form(""),
     kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
     kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
@@ -125,7 +126,8 @@ def auftrag_neu_speichern(
         session.commit()
         session.refresh(kunde)
         fahrzeug = Fahrzeug(werkstatt_id=werkstatt.id, kunde_id=kunde.id,
-                            kennzeichen=kennzeichen.strip().upper(), marke=marke.strip(),
+                            kennzeichen=kennzeichen_schoen(kennzeichen, land_pruefen(land)),
+                            land=land_pruefen(land), marke=marke.strip(),
                             modell=modell.strip(), fin=leer_zu_none(fin),
                             km_stand=km_aus_text(km_stand),
                             erstzulassung=datum_aus_text(erstzulassung))
@@ -152,7 +154,7 @@ def auftrag_neu_speichern(
 @router.post("/auftraege/{auftrag_id}/daten")
 def auftrag_daten_speichern(
     auftrag_id: int,
-    kennzeichen: str = Form(...), marke: str = Form(""), modell: str = Form(""),
+    kennzeichen: str = Form(...), land: str = Form("D"), marke: str = Form(""), modell: str = Form(""),
     fin: str = Form(""), km_stand: str = Form(""), erstzulassung: str = Form(""),
     kunde_name: str = Form(...), kunde_email: str = Form(""), kunde_telefon: str = Form(""),
     kunde_strasse: str = Form(""), kunde_plz: str = Form(""), kunde_ort: str = Form(""),
@@ -165,7 +167,8 @@ def auftrag_daten_speichern(
     fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
     kunde = session.get(Kunde, fahrzeug.kunde_id)
 
-    fahrzeug.kennzeichen = kennzeichen.strip().upper()
+    fahrzeug.land = land_pruefen(land)
+    fahrzeug.kennzeichen = kennzeichen_schoen(kennzeichen, fahrzeug.land)
     fahrzeug.marke = marke.strip()
     fahrzeug.modell = modell.strip()
     fahrzeug.fin = leer_zu_none(fin)
@@ -336,11 +339,28 @@ AUSSEHEN = {"werkhalle": "Hell (Werkhalle)", "carbon": "Dunkel (Carbon)",
 
 @router.get("/einstellungen")
 def einstellungen_seite(request: Request, gespeichert: bool = False,
+                        session: Session = Depends(hole_session),
                         werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                         nutzer: Nutzer = Depends(aktueller_nutzer)):
     return templates.TemplateResponse(request, "einstellungen.html", {
         "werkstatt": werkstatt, "gespeichert": gespeichert, "darf_aendern": ist_chef(nutzer),
-        "ich": nutzer, "aussehen_auswahl": AUSSEHEN})
+        "ich": nutzer, "aussehen_auswahl": AUSSEHEN,
+        "team": nutzer_der_werkstatt(session, werkstatt.id)})
+
+
+@router.post("/team/{nutzer_id}/rechte")
+def team_rechte(nutzer_id: int, darf_rechnungen: bool = Form(False),
+                session: Session = Depends(hole_session),
+                werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                chef: Nutzer = Depends(nur_chef)):
+    """Chef schaltet fuer einen Mitarbeiter ein, dass er Rechnungen erstellen darf."""
+    mitarbeiter = session.get(Nutzer, nutzer_id)
+    if mitarbeiter is None or mitarbeiter.werkstatt_id != werkstatt.id or mitarbeiter.betreiber:
+        raise HTTPException(404, "Nutzer nicht gefunden")
+    mitarbeiter.darf_rechnungen = darf_rechnungen
+    session.add(mitarbeiter)
+    session.commit()
+    return RedirectResponse("/meister/einstellungen?gespeichert=true#team", status_code=303)
 
 
 @router.post("/aussehen")

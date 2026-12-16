@@ -77,7 +77,7 @@ def ist_webseite(request: Request) -> bool:
     """Webseite (Browser zeigt HTML) oder API (JavaScript holt JSON)?"""
     pfad = request.url.path
     return (pfad.startswith(("/meister", "/k/", "/betreiber", "/login"))
-            and not pfad.endswith(("/zustand", "/anwesend", "/verlassen")))
+            and not pfad.endswith(("/zustand", "/anwesend", "/verlassen", "/senden")))
 
 
 def fehlerseite(request: Request, text: str, status: int):

@@ -180,6 +180,13 @@ def kva_als_pdf(kva: Kostenvoranschlag, werkstatt: Werkstatt, kunde: Kunde, fahr
     for text in [werkstatt.kva_hinweis, werkstatt.agb_hinweis]:
         if text:
             schluss.append(x(text))
+    if kva.kunde_entscheidung is not None and kva.kunde_entschieden_am:
+        # Freigabe-Nachweis direkt auf dem PDF (z. B. fuer die Kopie an den Kunden)
+        am = kva.kunde_entschieden_am
+        am = (am if am.tzinfo else am.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Europe/Berlin"))
+        wort = "Freigegeben" if kva.kunde_entscheidung.value == "angenommen" else "Abgelehnt"
+        weg = "am Telefon" if kva.telefonisch else "online über den Kundenlink"
+        daten.append((f"{wort}:", f"{am:%d.%m.%Y, %H:%M} Uhr ({weg})"))
     titel = f"Kostenvoranschlag Nr. KV-{kva.id:05d}"
     if kva.version > 1:
         titel += f" (Version {kva.version})"
@@ -239,7 +246,7 @@ def beleg_als_pdf(titel: str, daten: list, werkstatt: Werkstatt, kunde: Kunde,
     # --- Titel, Daten und Fahrzeug ------------------------------------------------
     teile.append(Paragraph(x(titel), ueberschrift))
     zeilen = [[a, b] for a, b in daten]
-    zeilen.append(["Kennzeichen:", x(fahrzeug.kennzeichen)])
+    zeilen.append(["Kennzeichen:", x(f"{fahrzeug.kennzeichen} ({fahrzeug.land or 'D'})")])
     typ = f"{fahrzeug.marke} {fahrzeug.modell}".strip()
     if typ:
         zeilen.append(["Fahrzeug:", Paragraph(x(typ), normal)])
@@ -317,3 +324,13 @@ def bedient_von_name(session: Session, auftrag: Auftrag) -> str:
         return ""
     nutzer = session.get(Nutzer, auftrag.zustaendig_id)
     return (nutzer.name or "") if nutzer else ""
+
+
+def kva_pdf_erzeugen(session: Session, kva: Kostenvoranschlag) -> bytes:
+    """KVA-PDF mit allen Daten aus der Datenbank (fuer Ansicht, Download und E-Mail-Kopie)."""
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    kunde = session.get(Kunde, fahrzeug.kunde_id)
+    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+    return kva_als_pdf(kva, werkstatt, kunde, fahrzeug, positionen_holen(session, kva.id),
+                       bedient_von_name(session, auftrag))

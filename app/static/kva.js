@@ -97,6 +97,7 @@ anzeigeAktualisieren();
 // Wer die Seite verlaesst, waehrend noch gespeichert wird (oder es nicht geklappt hat),
 // bekommt vom Browser die Frage "Seite wirklich verlassen?"
 window.addEventListener("beforeunload", (ereignis) => {
+  if (window.sendenFertig) return;  // gerade an den Kunden gesendet -> Seite laedt neu
   if (laufend > 0 || getippt || fehlgeschlagen) {
     ereignis.preventDefault();
     ereignis.returnValue = "";
@@ -242,6 +243,35 @@ tabelle.addEventListener("change", (ereignis) => {
   anzeigeAktualisieren();
 });
 
+// Reinklicken in ein Feld markiert den Inhalt: Tippen ersetzt ihn (keine "0,00" mehr davor)
+let geradeMarkiert = null;
+tabelle.addEventListener("focusin", (ereignis) => {
+  const feld = ereignis.target;
+  if (feld.tagName === "INPUT" && !feld.disabled) {
+    feld.select();
+    geradeMarkiert = feld;
+  }
+});
+// Das Loslassen der Maus wuerde die Markierung sonst gleich wieder aufheben
+tabelle.addEventListener("mouseup", (ereignis) => {
+  if (ereignis.target === geradeMarkiert) ereignis.preventDefault();
+  geradeMarkiert = null;
+});
+
+// Alles, was gerade getippt wird, sofort speichern und warten, bis der Server fertig ist
+window.allesGespeichert = async () => {
+  for (const [feld, wecker] of tippWecker) {
+    clearTimeout(wecker);
+    feldSpeichern(feld);
+  }
+  tippWecker.clear();
+  getippt = false;
+  anzeigeAktualisieren();
+  await Promise.all(offeneSpeicherungen);
+  await warteschlange;
+  if (fehlgeschlagen) throw new Error("Nicht gespeichert");
+};
+
 // Muelleimer-Knopf: Zeile loeschen
 tabelle.addEventListener("click", async (ereignis) => {
   if (!ereignis.target.classList.contains("loeschen")) return;
@@ -251,21 +281,147 @@ tabelle.addEventListener("click", async (ereignis) => {
   zeile.remove();
 });
 
-// Neue Zeilen: beim Server anlegen, dann Seite neu laden
+// Neue Zeilen: beim Server anlegen, Seite neu laden und gleich in die neue Zeile springen
+function nachNeuerZeile() {
+  sessionStorage.setItem("kva-neue-zeile", kvaId);
+  window.sendenFertig = true;  // gespeichert ist ja schon: keine Rueckfrage beim Neuladen
+  location.reload();
+}
 document.getElementById("neu-teil").addEventListener("click", async () => {
   await anServer("POST", `/kva/${kvaId}/positionen`,
-                 {art: "teil", bezeichnung: "Neues Teil", menge: 1, einzelpreis_cent: 0});
-  location.reload();
+                 {art: "teil", bezeichnung: "", menge: 1, einzelpreis_cent: 0});
+  nachNeuerZeile();
 });
 document.getElementById("neu-arbeit").addEventListener("click", async () => {
   const inAW = arbeitseinheit === "AW" && awPreisCent > 0;
   await anServer("POST", `/kva/${kvaId}/positionen`,
-                 {art: "arbeit", bezeichnung: "Arbeitszeit", menge: 1, einheit: inAW ? "AW" : "Std",
+                 {art: "arbeit", bezeichnung: "", menge: 1, einheit: inAW ? "AW" : "Std",
                   einzelpreis_cent: inAW ? awPreisCent : stundensatzCent});
+  nachNeuerZeile();
+});
+if (sessionStorage.getItem("kva-neue-zeile") === kvaId) {
+  sessionStorage.removeItem("kva-neue-zeile");
+  const zeilen = tabelle.querySelectorAll("tbody tr");
+  const feld = zeilen.length ? zeilen[zeilen.length - 1].querySelector("[name=bezeichnung]") : null;
+  if (feld) { feld.scrollIntoView({block: "center"}); feld.focus(); }
+}
+
+// Kurze Erfolgsmeldung nach dem Neuladen (z. B. "2 Preise zugeordnet")
+const merkMeldung = sessionStorage.getItem("kva-meldung-" + kvaId);
+if (merkMeldung) {
+  sessionStorage.removeItem("kva-meldung-" + kvaId);
+  const kasten = document.createElement("div");
+  kasten.className = "hinweis ok";
+  kasten.textContent = merkMeldung;
+  tabelle.before(kasten);
+}
+
+
+// --- Aus der Preisliste waehlen ---------------------------------------------------
+
+const preisDialog = document.getElementById("preisliste-dialog");
+const sucheFeld = document.getElementById("preisliste-suche");
+const trefferListe = document.getElementById("preisliste-treffer");
+let auswahlZeile = null;   // null = neue Zeile anlegen, sonst diese Zeile ersetzen
+let sucheWecker = null;
+
+async function preislisteSuchen() {
+  const antwort = await fetch("/preisliste/suche?q=" + encodeURIComponent(sucheFeld.value));
+  if (!antwort.ok) return;
+  const {treffer} = await antwort.json();
+  trefferListe.replaceChildren();
+  for (const t of treffer) {
+    const knopf = document.createElement("button");
+    knopf.type = "button";
+    knopf.className = "treffer";
+    const name = document.createElement("span");
+    name.textContent = t.bezeichnung + (t.artikelnummer ? ` · ${t.artikelnummer}` : "");
+    const preis = document.createElement("b");
+    preis.textContent = centZuEuro(t.preis_cent) + " / " + t.einheit;
+    knopf.append(name, preis);
+    knopf.addEventListener("click", () => preisWaehlen(t));
+    const li = document.createElement("li");
+    li.append(knopf);
+    trefferListe.append(li);
+  }
+  document.getElementById("preisliste-leer").hidden = treffer.length > 0;
+}
+
+async function preisWaehlen(treffer) {
+  preisDialog.close();
+  try {
+    if (auswahlZeile) {
+      await anServer("PATCH", `/kva/${kvaId}/positionen/${auswahlZeile.dataset.positionId}`,
+                     {preisposition_id: treffer.id});
+    } else {
+      await anServer("POST", `/kva/${kvaId}/positionen`, {preisposition_id: treffer.id, menge: 1});
+    }
+  } catch {
+    return;  // Meldung steht schon oben
+  }
+  window.sendenFertig = true;
   location.reload();
+}
+
+function preislisteOeffnen(zeile) {
+  auswahlZeile = zeile;
+  const bezeichnung = zeile ? zeile.querySelector("[name=bezeichnung]").value : "";
+  document.getElementById("preisliste-titel").textContent =
+    zeile ? `Preis für „${bezeichnung}“ aus der Preisliste` : "Zeile aus der Preisliste hinzufügen";
+  // Mit dem ersten Wort der Zeile vorsuchen (z. B. "Rücklicht")
+  sucheFeld.value = bezeichnung.split(/\s+/)[0] || "";
+  preisDialog.showModal();
+  preislisteSuchen();
+  sucheFeld.focus();
+  sucheFeld.select();
+}
+sucheFeld.addEventListener("input", () => {
+  clearTimeout(sucheWecker);
+  sucheWecker = setTimeout(preislisteSuchen, 200);
+});
+document.getElementById("neu-aus-preisliste").addEventListener("click", () => preislisteOeffnen(null));
+tabelle.addEventListener("click", (ereignis) => {
+  if (ereignis.target.classList.contains("aus-preisliste")) {
+    preislisteOeffnen(ereignis.target.closest("tr"));
+  }
 });
 
-// An Kunden senden: erst warten, bis alles gespeichert ist, dann wirklich abschicken
+// "Preise neu zuordnen": Preisliste wurde ergaenzt -> fehlende Preise automatisch suchen
+const zuordnenKnopf = document.getElementById("preise-zuordnen");
+if (zuordnenKnopf) {
+  zuordnenKnopf.addEventListener("click", async () => {
+    zuordnenKnopf.disabled = true;
+    let ergebnis;
+    try {
+      ergebnis = await anServer("POST", `/kva/${kvaId}/preise-zuordnen`);
+    } catch {
+      zuordnenKnopf.disabled = false;
+      return;
+    }
+    if (ergebnis.zugeordnet > 0) {
+      let text = `✓ ${ergebnis.zugeordnet} Preis${ergebnis.zugeordnet > 1 ? "e" : ""} aus der Preisliste eingetragen.`;
+      if (ergebnis.noch_offen) text += ` Bei ${ergebnis.noch_offen} Zeile${ergebnis.noch_offen > 1 ? "n" : ""} fehlt er noch.`;
+      sessionStorage.setItem("kva-meldung-" + kvaId, text);
+      window.sendenFertig = true;
+      location.reload();
+    } else {
+      zuordnenKnopf.disabled = false;
+      document.getElementById("zuordnen-ergebnis").textContent =
+        "Nichts Passendes in der Preisliste gefunden. Bitte bei der Zeile „📋 Aus Preisliste“ wählen oder den Preis eintippen.";
+    }
+  });
+}
+
+
+// --- An Kunden senden ---------------------------------------------------------
+
+function sendenStopp(text, feld) {
+  zeigeVeraltet(text);
+  document.getElementById("veraltet").querySelector("button").hidden = true;
+  if (feld) setTimeout(() => feld.focus(), 400);
+}
+
+// Erst pruefen, dann die Auswahl "WhatsApp / QR-Code / Link / E-Mail" zeigen (senden.js)
 document.getElementById("freigeben-formular").addEventListener("submit", async (ereignis) => {
   ereignis.preventDefault();  // noch nicht abschicken
   // Erst frisch nachfragen, ob jemand anders den KVA gerade offen hat
@@ -275,18 +431,32 @@ document.getElementById("freigeben-formular").addEventListener("submit", async (
     const namen = info.andere.join(", ");
     if (!confirm(`${namen} hat diesen KVA gerade offen. Trotzdem an den Kunden senden?`)) return;
   }
-  if (tabelle.querySelector("tr.preis-fehlt")) {
-    zeigeVeraltet("Bei einer Zeile fehlt noch der Preis (gelb markiert). Bitte erst den Preis eintragen.");
-    document.getElementById("veraltet").querySelector("button").hidden = true;
+  const zeilen = [...tabelle.querySelectorAll("tbody tr")];
+  if (zeilen.length === 0) {
+    sendenStopp("Der Kostenvoranschlag hat noch keine Zeilen.");
     return;
   }
-  if (!confirm("KVA an den Kunden senden? Danach ist er gesperrt, bis der Kunde antwortet.")) return;
+  const ohneName = zeilen.find((z) => !z.querySelector("[name=bezeichnung]").value.trim());
+  if (ohneName) {
+    sendenStopp("Bei einer Zeile fehlt noch die Bezeichnung. Bitte eintragen oder die Zeile löschen.",
+                ohneName.querySelector("[name=bezeichnung]"));
+    return;
+  }
+  if (tabelle.querySelector("tr.preis-fehlt")) {
+    sendenStopp("Bei einer Zeile fehlt noch der Preis (gelb markiert). Bitte erst den Preis eintragen.");
+    return;
+  }
+  const nullPreis = zeilen.filter((z) => euroZuCent(z.querySelector("[name=einzelpreis]").value) === 0)
+                          .map((z) => z.querySelector("[name=bezeichnung]").value.trim());
+  if (nullPreis.length && !confirm(`Bei ${nullPreis.join(", ")} steht kein Preis (0,00 €).\n` +
+                                   "Soll das so an den Kunden gehen (z. B. kostenlos)?")) return;
   try {
-    await Promise.all(offeneSpeicherungen);
+    await window.allesGespeichert();
   } catch {
     return;  // etwas wurde nicht gespeichert -> nicht senden
   }
-  ereignis.target.submit();   // jetzt abschicken
+  if (window.sendenDialogOeffnen) window.sendenDialogOeffnen();
+  else ereignis.target.submit();   // Ersatz ohne Auswahl
 });
 
 

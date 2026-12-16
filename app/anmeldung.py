@@ -76,6 +76,11 @@ def ist_chef(nutzer: Optional[Nutzer]) -> bool:
     return nutzer is not None and nutzer.rolle == "chef"
 
 
+def darf_rechnungen(nutzer: Optional[Nutzer]) -> bool:
+    """Rechnungen erstellen: der Chef immer, Mitarbeiter nur, wenn der Chef es eingeschaltet hat."""
+    return nutzer is not None and (ist_chef(nutzer) or nutzer.darf_rechnungen)
+
+
 def nur_chef(nutzer: Nutzer = Depends(aktueller_nutzer)) -> Nutzer:
     """Fuer Schalter, die nur der Chef benutzen darf (Preisliste, Einstellungen aendern)."""
     if not ist_chef(nutzer):

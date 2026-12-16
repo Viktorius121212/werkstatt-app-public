@@ -54,7 +54,14 @@
 {% if ohne_preis and not gesperrt %}
   <div class="hinweis warnung" id="hinweis-preis-fehlt">
     <b>Bei {{ ohne_preis | length }} Zeile{{ "n" if ohne_preis | length > 1 }} fehlt noch der Preis</b>
-    (steht nicht in der Preisliste, gelb markiert). Bitte Preis eintragen, dann kann der KVA gesendet werden.
+    (steht nicht in der Preisliste, gelb markiert). Bitte Preis eintragen oder bei der Zeile
+    „📋 Aus Preisliste“ wählen, dann kann der KVA gesendet werden.
+    <div class="knopfreihe">
+      <button type="button" id="preise-zuordnen" class="klein-knopf"
+              title="Wenn du die Preisliste inzwischen ergänzt hast">🔄 Preise neu zuordnen</button>
+      <a class="klein-knopf knopf" href="/meister/preisliste" target="_blank" rel="noopener">Preisliste öffnen</a>
+    </div>
+    <span id="zuordnen-ergebnis" class="klein"></span>
   </div>
 {% endif %}
 
@@ -67,6 +74,16 @@
 
 {% if meldung == "entwurf_vorhanden" %}
   <div class="hinweis info">Für diesen Auftrag gibt es schon diesen Entwurf – hier weiterarbeiten. Es wurde kein zweiter KVA angelegt.</div>
+{% endif %}
+
+{% if meldung == "gesendet_email" %}
+  <div class="hinweis ok">✉️ Der Kostenvoranschlag ist per E-Mail an den Kunden gegangen.</div>
+{% elif meldung == "gesendet_whatsapp" %}
+  <div class="hinweis ok">✓ Gesendet. WhatsApp wurde geöffnet – dort den Chat mit dem Kunden wählen und auf Senden tippen.</div>
+{% elif meldung == "gesendet_link" %}
+  <div class="hinweis ok">{% if kopiert %}✓ Der Link ist kopiert. Jetzt z. B. in eine SMS oder Nachricht einfügen.{% else %}Gesendet. Bitte den Link unten kopieren und dem Kunden schicken.{% endif %}</div>
+{% elif meldung == "gesendet_qr" %}
+  <div class="hinweis ok">✓ Gesendet. Der Kunde scannt jetzt den QR-Code unten mit der Handy-Kamera.</div>
 {% endif %}
 
 {% if meldung == "email_ok" %}
@@ -105,8 +122,10 @@
 {% elif kva.kunde_entscheidung is none %}
   {# Live: Antwortet der Kunde, laedt die Seite sich von selbst neu (app.js) #}
   <span hidden data-live-url="/meister/auftraege/{{ auftrag.id }}/zustand" data-zustand="{{ zustand }}"></span>
-  <div class="hinweis warnung">📨 <b>An den Kunden gesendet – wartet auf Antwort.</b>
-    Bis der Kunde antwortet, ist der KVA gesperrt.</div>
+  <div class="hinweis warnung">📨 <b>An den Kunden gesendet{% if kva.gesendet_weg %} per {{ wege[kva.gesendet_weg] }}{% endif %} – wartet auf Antwort.</b>
+    {% if kva.gesendet_am %}<br>{{ kva.gesendet_am | ortszeit }}{% if gesendet_von %} von {{ gesendet_von }}{% endif %}.{% endif %}
+    {% if kva.kunde_geoeffnet_am %}<br>👁 Der Kunde hat den Link am {{ kva.kunde_geoeffnet_am | ortszeit }} geöffnet.{% else %}<br>Der Kunde hat den Link noch nicht geöffnet.{% endif %}
+    <br>Bis der Kunde antwortet, ist der KVA gesperrt.</div>
 
   <div class="karte" id="kunde">
     <h2>Jetzt dem Kunden schicken: {{ kunde.name }}</h2>
@@ -115,23 +134,19 @@
       <input id="kundenlink" value="{{ link }}" readonly>
       <button type="button" id="link-kopieren">Link kopieren</button>
     </div>
-    <details class="qr-kasten">
+    <details class="qr-kasten" {% if meldung == "gesendet_qr" %}open{% endif %}>
       <summary>📱 QR-Code zum Abscannen (Kunde steht neben dir)</summary>
       <p class="klein">Mit der Handy-Kamera auf den Code halten, dann öffnet sich der Kostenvoranschlag.</p>
       <div class="qr">{{ qr_code | safe }}</div>
     </details>
     <p>
-      <a class="knopf whatsapp" href="{{ whatsapp_link }}" target="_blank" rel="noopener">Per WhatsApp schicken</a>
+      <a class="knopf whatsapp senden-weg" data-weg="whatsapp" href="{{ whatsapp_link }}" target="_blank" rel="noopener">Per WhatsApp schicken</a>
+      {% if email_aktiv %}<button type="button" class="senden-oeffnen">✉️ Per E-Mail schicken …</button>{% endif %}
       <a class="knopf" href="{{ link }}" target="_blank" rel="noopener">So sieht es der Kunde</a>
     </p>
-    {% if email_aktiv %}
-      <form method="post" action="/meister/kva/{{ kva.id }}/email" class="zeile">
-        <input type="email" name="an" value="{{ kunde.email or '' }}" placeholder="E-Mail des Kunden" required>
-        <button type="submit">Per E-Mail schicken</button>
-      </form>
-      {% if kva.email_gesendet_am %}<p class="klein">Per E-Mail geschickt: {{ kva.email_gesendet_am | ortszeit }}</p>{% endif %}
-    {% else %}
-      <p class="klein">E-Mail-Versand ist noch nicht eingerichtet. Bitte Link kopieren oder per WhatsApp schicken.</p>
+    {% if kva.email_gesendet_am %}<p class="klein">Per E-Mail geschickt: {{ kva.email_gesendet_am | ortszeit }}</p>{% endif %}
+    {% if not email_aktiv %}
+      <p class="klein">E-Mail-Versand ist noch nicht eingerichtet. Bitte WhatsApp, QR-Code oder Link nehmen.</p>
     {% endif %}
 
     <details>
@@ -152,6 +167,9 @@
         feld.select(); document.execCommand("copy");  // Ersatz fuer alte Browser
       }
       e.target.textContent = "✓ Kopiert";
+      // im Verlauf vermerken (der Kunde bekommt den Link ja auf diesem Weg)
+      fetch("/meister/kva/{{ kva.id }}/senden", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                 body: JSON.stringify({weg: "link"})});
     });
   </script>
 
@@ -171,6 +189,8 @@
     Die Arbeit kann gemacht werden.</div>
   {% if rechnung %}
     <p><a class="knopf" href="/meister/rechnungen/{{ rechnung.id }}">📄 Rechnung {{ rechnung.rechnungsnummer }} ansehen</a></p>
+  {% elif not darf_rechnungen %}
+    <div class="hinweis info">Die Rechnung erstellt bei euch der Chef (oder wer dafür freigeschaltet ist).</div>
   {% else %}
     <form method="post" action="/meister/kva/{{ kva.id }}/rechnung" class="karte"
           onsubmit="return confirm('Rechnung jetzt erstellen? Sie bekommt eine feste Nummer und kann danach nicht mehr geändert werden.')">
@@ -197,8 +217,10 @@
   <tbody>
     {% for p in positionen %}
       <tr data-position-id="{{ p.id }}" data-art="{{ p.art.value }}" {% if p.preis_fehlt %}class="preis-fehlt"{% endif %}>
-        <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ p.bezeichnung }}" {% if gesperrt %}disabled{% endif %}>
-          {% if p.preis_fehlt %}<span class="fehlt-text">Preis fehlt, bitte ergänzen</span>{% endif %}</td>
+        <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ p.bezeichnung }}" {% if gesperrt %}disabled{% endif %}
+                   placeholder="{{ 'z. B. Arbeitszeit Bremsen' if p.art.value == 'arbeit' else 'z. B. Bremsscheibe vorne' }}">
+          {% if p.preis_fehlt %}<span class="fehlt-text">Preis fehlt, bitte ergänzen
+            {% if not gesperrt %}<button type="button" class="klein-knopf aus-preisliste">📋 Aus Preisliste</button>{% endif %}</span>{% endif %}</td>
         <td data-label="Art.-Nr." class="spalte-artnr"><input name="artikelnummer" value="{{ p.artikelnummer or '' }}" {% if gesperrt %}disabled{% endif %}
                    placeholder="{{ '–' if gesperrt else 'optional' }}"></td>
         <td data-label="Menge" class="spalte-menge"><input name="menge" type="number" step="0.1" min="0" value="{{ p.menge | menge | replace(',', '.') }}"
@@ -211,7 +233,7 @@
             </select>
           {% else %}{{ p.einheit }}{% endif %}
         </td>
-        <td data-label="Einzelpreis €" class="spalte-preis"><input name="einzelpreis" value="{{ p.einzelpreis_cent | euro_ohne_zeichen }}"
+        <td data-label="Einzelpreis €" class="spalte-preis"><input name="einzelpreis" value="{{ '' if p.einzelpreis_cent == 0 and not gesperrt else p.einzelpreis_cent | euro_ohne_zeichen }}" placeholder="0,00"
                    inputmode="decimal" {% if gesperrt %}disabled{% endif %}></td>
         <td data-label="Summe" class="zeilensumme">{{ zeilensumme(p) | euro }}</td>
         <td>{% if not gesperrt %}<button class="loeschen" title="Zeile löschen" aria-label="Zeile löschen">🗑</button>{% endif %}</td>
@@ -224,7 +246,20 @@
   <p>
     <button id="neu-teil">+ Teil</button>
     <button id="neu-arbeit">+ Arbeitszeit</button>
+    <button id="neu-aus-preisliste" type="button">📋 + Aus Preisliste</button>
   </p>
+
+  {# Auswahl aus der Preisliste: Suchen, antippen, fertig (kva.js) #}
+  <dialog id="preisliste-dialog" class="auswahl-dialog">
+    <form method="dialog" class="dialog-kopf">
+      <b id="preisliste-titel">Aus Preisliste wählen</b>
+      <button value="abbrechen" class="leise" aria-label="Schließen">✕</button>
+    </form>
+    <input type="search" id="preisliste-suche" placeholder="Suchen: Name oder Artikelnummer" autocomplete="off">
+    <ul id="preisliste-treffer" class="treffer-liste"></ul>
+    <p class="klein" id="preisliste-leer" hidden>Nichts gefunden. Neue Preise trägt der Chef unter
+      <a href="/meister/preisliste" target="_blank" rel="noopener">Preisliste</a> ein, danach „🔄 Preise neu zuordnen“.</p>
+  </dialog>
 {% endif %}
 
 <div class="summen">
@@ -241,12 +276,57 @@
   <form id="freigeben-formular" method="post" action="/meister/kva/{{ kva.id }}/freigeben">
     {# Stand mitschicken: hat inzwischen jemand anders geaendert, wird NICHT gesendet #}
     <input type="hidden" name="stand" id="stand-feld" value="{{ kva.stand }}">
-    <button type="submit" class="gross">📨 An Kunden senden</button>
+    <button type="submit" class="gross">📨 An Kunden senden …</button>
   </form>
   <form method="post" action="/meister/kva/{{ kva.id }}/loeschen" style="margin-top:18px;text-align:center"
         onsubmit="return confirm('Diesen Entwurf in den Papierkorb legen? (30 Tage wiederherstellbar)')">
     <button type="submit" class="leise">Entwurf löschen (Papierkorb)</button>
   </form>
-  <script src="/static/kva.js?v=5"></script>
+  <script src="/static/kva.js?v=7"></script>
+{% endif %}
+
+{% if (not gesperrt) or (kva.status.value == "freigegeben" and kva.kunde_entscheidung is none and not kva.ersetzt_durch_id and not storniert) %}
+  {# "Wie soll der Kunde den KVA bekommen?" - erst nach der Wahl gilt er als gesendet (senden.js) #}
+  <dialog id="senden-dialog" class="auswahl-dialog" data-kva-id="{{ kva.id }}">
+    <form method="dialog" class="dialog-kopf">
+      <b>Wie bekommt {{ kunde.name }} den Kostenvoranschlag?</b>
+      <button value="abbrechen" class="leise" aria-label="Schließen">✕</button>
+    </form>
+    {% if not gesperrt %}<p class="klein">Erst nach deiner Wahl gilt der KVA als gesendet und ist dann gesperrt, bis der Kunde antwortet.</p>{% endif %}
+    <div class="wege">
+      <button type="button" class="senden-weg whatsapp" data-weg="whatsapp">💬 WhatsApp
+        <span class="klein">{{ kunde.telefon or "Kontakt in WhatsApp wählen" }}</span></button>
+      <button type="button" class="senden-weg" data-weg="qr">📱 QR-Code
+        <span class="klein">Kunde steht neben dir und scannt</span></button>
+      <button type="button" class="senden-weg" data-weg="link">🔗 Link kopieren
+        <span class="klein">z. B. für SMS oder eine andere App</span></button>
+      {% if email_aktiv %}
+        <div class="email-weg">
+          <input type="email" id="senden-email" value="{{ kunde.email or '' }}" placeholder="E-Mail des Kunden">
+          <button type="button" class="senden-weg" data-weg="email">✉️ Per E-Mail</button>
+        </div>
+      {% else %}
+        <p class="klein">✉️ E-Mail ist noch nicht eingerichtet.</p>
+      {% endif %}
+    </div>
+    <p id="senden-fehler" class="hinweis fehler" hidden></p>
+  </dialog>
+  <script src="/static/senden.js?v=1"></script>
+{% endif %}
+
+{% if verlauf %}
+  <details class="karte verlauf" id="verlauf">
+    <summary>🧾 Verlauf / Freigabe-Nachweis ({{ verlauf | length }})</summary>
+    <table class="nur-lesen">
+      <thead><tr><th>Wann</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead>
+      <tbody>
+      {% for e in verlauf %}
+        <tr><td data-label="Wann">{{ e.zeit | ortszeit }}</td><td data-label="Was">{{ e.was }}</td>
+          <td data-label="Wer">{{ e.wer or "–" }}</td>
+          <td data-label="Einzelheiten" class="klein verlauf-details">{{ e.details or "" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
 {% endif %}
 {% endblock %}

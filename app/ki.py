@@ -24,8 +24,10 @@ Einstellungen (Umgebungsvariablen, sonst gelten die Standardwerte):
 """
 
 import json
+import re
 import os
 import traceback
+import urllib.error
 import urllib.request
 
 from app import fehlerprotokoll
@@ -69,6 +71,7 @@ def json_aus_antwort(text: str) -> dict:
     Manche Modelle schreiben vorher noch "Gedanken" oder ```json ... ```.
     Wir nehmen einfach alles von der ersten { bis zur letzten }.
     """
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)  # "Gedanken" weg, falls doch welche kommen
     anfang = text.find("{")
     ende = text.rfind("}")
     if anfang == -1 or ende == -1:
@@ -77,12 +80,34 @@ def json_aus_antwort(text: str) -> dict:
 
 
 def frage_ki(befund: str, preisliste) -> dict:
-    """Schickt den Befund an die KI (Bionic, spaeter Claude) und gibt den Vorschlag zurueck."""
+    """Schickt den Befund an die KI (Bionic, spaeter Claude) und gibt den Vorschlag zurueck.
+
+    Schneller: Wir bitten das Modell, ohne langes "Nachdenken" (Reasoning) zu antworten
+    ("/no_think" + enable_thinking=false). Kennt der KI-Server diese Einstellung nicht
+    und meldet einen Fehler, fragen wir einfach noch einmal ganz normal.
+    """
+    nachricht = baue_anweisung(befund, preisliste)
+    schnell = {
+        "messages": [{"role": "system", "content": "/no_think"},
+                     {"role": "user", "content": nachricht}],
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    normal = {"messages": [{"role": "user", "content": nachricht}]}
+    try:
+        text = ki_anfrage(schnell)
+    except urllib.error.HTTPError as fehler:
+        if fehler.code not in (400, 422):
+            raise
+        text = ki_anfrage(normal)
+    return json_aus_antwort(text)
+
+
+def ki_anfrage(teil: dict) -> str:
     anfrage = {
         "model": KI_MODELL,
-        "messages": [{"role": "user", "content": baue_anweisung(befund, preisliste)}],
         "temperature": 0.2,  # wenig "Kreativitaet", wir wollen verlaessliche Antworten
         "max_tokens": 2000,  # Obergrenze fuer die Antwortlaenge (spart Speicher und Zeit)
+        **teil,
     }
     kopfzeilen = {"Content-Type": "application/json"}
     if KI_SCHLUESSEL:
@@ -94,8 +119,7 @@ def frage_ki(befund: str, preisliste) -> dict:
     )
     with urllib.request.urlopen(request, timeout=KI_TIMEOUT_SEKUNDEN) as antwort:
         daten = json.loads(antwort.read())
-    text = daten["choices"][0]["message"]["content"]
-    return json_aus_antwort(text)
+    return daten["choices"][0]["message"].get("content") or ""
 
 
 def ohne_umlaute(text: str) -> str:

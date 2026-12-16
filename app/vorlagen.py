@@ -38,6 +38,7 @@ def angemeldet(request) -> dict:
         "angemeldet": getattr(request.state, "angemeldet", ""),
         "ist_chef": nutzer is not None and nutzer.rolle == "chef",
         "ist_betreiber": nutzer is not None and nutzer.betreiber,
+        "darf_rechnungen": nutzer is not None and (nutzer.rolle == "chef" or nutzer.darf_rechnungen),
         "aussehen": nutzer.aussehen if nutzer is not None else "werkhalle",
     }
 
@@ -84,6 +85,12 @@ STATUS_TEXT = {
     "storniert": "Storniert",
 }
 templates.env.globals["STATUS_TEXT"] = STATUS_TEXT
+
+from app.kennzeichen import LAENDER  # noqa: E402  (Laenderliste fuer das Kennzeichen)
+templates.env.globals["LAENDER"] = LAENDER
+
+from app.protokoll import WEGE  # noqa: E402  ("per WhatsApp", "per E-Mail" ...)
+templates.env.globals["WEGE"] = WEGE
 
 
 def euro_zu_cent(text: str) -> int:
