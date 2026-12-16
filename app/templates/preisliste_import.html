@@ -1,0 +1,98 @@
+{% extends "basis.html" %}
+{% block titel %}Preisliste importieren{% endblock %}
+
+{% block inhalt %}
+<p><a href="/meister/preisliste">← zur Preisliste</a></p>
+<h1>Preisliste importieren</h1>
+
+{% if fehler %}<div class="hinweis fehler">{{ fehler }}</div>{% endif %}
+
+{% if not zeilen %}
+  <p>Ziehe eine Datei in das Feld oder tippe darauf, um sie auszuwählen. Danach siehst du eine Vorschau
+    und kannst alles prüfen und korrigieren. In die Preisliste kommt erst etwas, wenn du auf „Übernehmen“ klickst.</p>
+
+  {# Das Feld zum Reinziehen ist ein ganz normales Datei-Feld, nur gross gemacht (siehe unten) #}
+  <form method="post" action="/meister/preisliste/import" enctype="multipart/form-data" id="import-formular"
+        data-lade-text="Datei wird gelesen …">
+    <label class="ablage" id="ablage">
+      <input type="file" name="datei" id="datei" required
+             accept=".xlsx,.xlsm,.csv,.txt,.pdf,.jpg,.jpeg,.png,.tif,.tiff">
+      <span class="ablage-gross">📥 Datei hier hineinziehen</span>
+      <span class="ablage-klein">oder tippen zum Auswählen</span>
+      <span class="ablage-klein" id="ablage-name"></span>
+    </label>
+    <button type="submit" class="gross">Datei lesen</button>
+    <p class="klein lade-info" hidden>Bei Scans und Fotos kann das Lesen bis zu einer Minute dauern.</p>
+  </form>
+
+  <div class="karte" style="margin-top:18px">
+    <h3>Was geht?</h3>
+    <ul class="klein">
+      <li><b>Excel (.xlsx) oder CSV:</b> eine Liste mit Spalten wie „Artikelnummer“, „Bezeichnung“, „Preis“, „Einheit“.</li>
+      <li><b>PDF:</b> alte Kostenvoranschläge oder Rechnungen aus dem Werkstattprogramm. Die Teile-Zeilen werden herausgesucht.</li>
+      <li><b>Scan oder Foto (.jpg, .png, Bild-PDF):</b> wird per Texterkennung gelesen (kostenlos, läuft auf diesem Rechner).
+        Bitte gerade fotografieren, gut beleuchtet. Danach die Preise besonders genau prüfen.</li>
+    </ul>
+  </div>
+
+  <script>
+    // Datei ins Feld ziehen: Feld hervorheben und die Datei gleich lesen lassen
+    (() => {
+      const ablage = document.getElementById("ablage");
+      const feld = document.getElementById("datei");
+      const formular = document.getElementById("import-formular");
+      feld.addEventListener("change", () => {
+        document.getElementById("ablage-name").textContent = feld.files[0] ? "Ausgewählt: " + feld.files[0].name : "";
+      });
+      for (const art of ["dragenter", "dragover"]) {
+        ablage.addEventListener(art, (e) => { e.preventDefault(); ablage.classList.add("drueber"); });
+      }
+      for (const art of ["dragleave", "drop"]) {
+        ablage.addEventListener(art, () => ablage.classList.remove("drueber"));
+      }
+      ablage.addEventListener("drop", (e) => {
+        e.preventDefault();
+        if (!e.dataTransfer.files.length) return;
+        feld.files = e.dataTransfer.files;
+        feld.dispatchEvent(new Event("change"));
+        formular.requestSubmit();  // gleich lesen (zeigt "Datei wird gelesen …")
+      });
+    })();
+  </script>
+{% else %}
+  <div class="hinweis info">
+    <b>{{ zeilen | length }} Zeilen</b> erkannt in „{{ dateiname }}“ ({{ quelle }}).
+    Bitte prüfen: Haken weg = wird nicht übernommen. Alle Felder kannst du hier noch ändern.
+  </div>
+  {% if hinweis %}<div class="hinweis warnung">{{ hinweis }}</div>{% endif %}
+
+  <form method="post" action="/meister/preisliste/import/uebernehmen">
+    <p class="zeile">
+      <button type="button" onclick="for (const h of document.querySelectorAll('[name=nehmen]')) h.checked = true">Alle anhaken</button>
+      <button type="button" onclick="for (const h of document.querySelectorAll('[name=nehmen]')) h.checked = false">Alle abwählen</button>
+    </p>
+    <table class="import-tabelle">
+      <thead><tr><th>Nehmen</th><th>Bezeichnung</th><th>Art.-Nr.</th><th>Preis € netto</th><th>Einheit</th><th>Art</th></tr></thead>
+      <tbody>
+      {% for z in zeilen %}
+        <tr class="{% if not z.nehmen %}aus{% endif %}">
+          <td data-label="Übernehmen"><input type="checkbox" name="nehmen" value="{{ loop.index0 }}" {% if z.nehmen %}checked{% endif %}
+                     aria-label="Zeile übernehmen" class="haken"></td>
+          <td data-label="Bezeichnung"><input name="bezeichnung" value="{{ z.bezeichnung }}">
+            {% if z.hinweis %}<span class="klein import-hinweis">{{ z.hinweis }}</span>{% endif %}
+            <input type="hidden" name="vorhanden_id" value="{{ z.vorhanden_id or '' }}"></td>
+          <td data-label="Art.-Nr." class="spalte-artnr"><input name="artikelnummer" value="{{ z.artikelnummer }}"></td>
+          <td data-label="Preis € netto" class="spalte-preis"><input name="preis" value="{{ z.preis_cent | euro_ohne_zeichen }}" inputmode="decimal"></td>
+          <td data-label="Einheit" class="spalte-einheit"><input name="einheit" value="{{ z.einheit }}"></td>
+          <td data-label="Art" class="spalte-einheit"><select name="art">
+            <option value="teil" {% if z.art == "teil" %}selected{% endif %}>Teil</option>
+            <option value="arbeit" {% if z.art == "arbeit" %}selected{% endif %}>Arbeit</option></select></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit" class="gross">✓ Angehakte Zeilen in die Preisliste übernehmen</button>
+  </form>
+  <p style="text-align:center"><a href="/meister/preisliste/import">Andere Datei wählen</a></p>
+{% endif %}
+{% endblock %}

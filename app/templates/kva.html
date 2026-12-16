@@ -18,6 +18,17 @@
   </div>
 {% endif %}
 
+{% if im_papierkorb %}
+  <div class="hinweis fehler zeile"><span><b>Dieser Entwurf liegt im Papierkorb.</b> Zum Bearbeiten erst wiederherstellen.</span>
+    {% if kva.geloescht_am %}
+    <form method="post" action="/meister/kva/{{ kva.id }}/wiederherstellen" style="margin:0">
+      <button type="submit" class="klein-knopf">↩ Wiederherstellen</button>
+    </form>
+    {% else %}<a href="/meister/auftraege/{{ auftrag.id }}">→ zum Auftrag (dort wiederherstellen)</a>{% endif %}
+  </div>
+{% endif %}
+{% if meldung == "wiederhergestellt" %}<div class="hinweis ok">✓ Der Entwurf ist wiederhergestellt.</div>{% endif %}
+
 {% if storniert %}
   <div class="hinweis fehler"><b>Der Auftrag ist storniert.</b> Dieser Kostenvoranschlag gilt nicht mehr.</div>
 {% endif %}
@@ -71,6 +82,12 @@
 {% if kva.ersetzt_durch_id %}
   {# schon oben erklaert: ersetzt durch neue Version #}
 {% elif not gesperrt %}
+  {# Speicher-Anzeige: bleibt beim Scrollen oben stehen. kva.js schaltet zwischen
+     "✓ Alles gespeichert · 11:31", "Speichert …" und rot "Nicht gespeichert" um. #}
+  <div id="speicher-leiste" class="speicher-leiste gespeichert" role="status" aria-live="polite">
+    <span id="speicher-text">✓ Alles gespeichert</span>
+    <button type="button" id="speicher-neu-laden" class="klein-knopf" hidden onclick="location.reload()">Seite neu laden</button>
+  </div>
   {# Wird vom JavaScript alle 15 Sekunden aktualisiert #}
   <div id="andere-bearbeiter" class="hinweis warnung" {% if not andere %}hidden{% endif %}>
     👀 <b><span id="andere-namen">{{ andere | join(", ") }}</span></b> hat diesen KVA gerade auch offen.
@@ -80,10 +97,10 @@
     <span id="veraltet-text"></span>
     <button type="button" onclick="location.reload()">Seite neu laden</button>
   </div>
-  <div class="hinweis info">📝 <b>Entwurf</b> – der Kunde sieht ihn noch nicht. Zeilen prüfen und ändern,
-    dann unten auf „An Kunden senden“ klicken.</div>
+  <div class="hinweis info">📝 <b>Entwurf</b> – der Kunde sieht ihn noch nicht. Zeilen prüfen und ändern
+    (jede Änderung wird automatisch gespeichert), dann unten auf „An Kunden senden“ klicken.</div>
 
-{% elif storniert %}
+{% elif storniert or im_papierkorb %}
   {# oben schon erklaert #}
 {% elif kva.kunde_entscheidung is none %}
   {# Live: Antwortet der Kunde, laedt die Seite sich von selbst neu (app.js) #}
@@ -211,8 +228,6 @@
   <div class="brutto">Brutto <span id="brutto">{{ summen.brutto_cent | euro }}</span></div>
 </div>
 
-<p id="speicher-status" class="klein"></p>
-
 <p>
   <a class="knopf" href="/meister/kva/{{ kva.id }}.pdf" target="_blank" rel="noopener">📄 KVA als PDF (ansehen / drucken)</a>
 </p>
@@ -224,9 +239,9 @@
     <button type="submit" class="gross">📨 An Kunden senden</button>
   </form>
   <form method="post" action="/meister/kva/{{ kva.id }}/loeschen" style="margin-top:18px;text-align:center"
-        onsubmit="return confirm('Diesen Entwurf wirklich löschen? Der Kunde hat ihn noch nicht gesehen.')">
-    <button type="submit" class="leise">Entwurf löschen</button>
+        onsubmit="return confirm('Diesen Entwurf in den Papierkorb legen? (30 Tage wiederherstellbar)')">
+    <button type="submit" class="leise">Entwurf löschen (Papierkorb)</button>
   </form>
-  <script src="/static/kva.js?v=4"></script>
+  <script src="/static/kva.js?v=5"></script>
 {% endif %}
 {% endblock %}

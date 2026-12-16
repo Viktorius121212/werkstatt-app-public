@@ -5,32 +5,88 @@
 <h1>Aufträge</h1>
 {# Live: Aendert ein Kollege etwas oder antwortet ein Kunde, laedt die Liste sich neu (app.js) #}
 <span hidden data-live-url="/meister/zustand" data-zustand="{{ zustand }}"></span>
-{% if meldung == "auftrag_geloescht" %}<div class="hinweis ok">✓ Der Auftrag wurde gelöscht.</div>{% endif %}
+
+{% if meldung == "auftrag_geloescht" %}
+  <div class="hinweis ok zeile">✓ Der Auftrag liegt jetzt im Papierkorb ({{ tage }} Tage wiederherstellbar).
+    {% if geloescht_id %}
+    <form method="post" action="/meister/auftraege/{{ geloescht_id }}/wiederherstellen" style="margin:0">
+      <button type="submit" class="klein-knopf">↩ Rückgängig</button>
+    </form>
+    {% endif %}
+  </div>
+{% elif meldung == "endgueltig" %}
+  <div class="hinweis ok">✓ Endgültig gelöscht.</div>
+{% elif meldung == "fehler" and fehlertext %}
+  <div class="hinweis fehler">{{ fehlertext }}</div>
+{% endif %}
 
 <div class="knopfreihe">
   <a class="knopf haupt" href="/meister/auftraege/neu">+ Neuer Auftrag</a>
+  {% if reiter != "papierkorb" %}
   {# Umschalter: alle Auftraege oder nur meine #}
-  <a class="knopf{% if nur != 'meine' %} aktiv{% endif %}" href="/meister?nur=alle">Alle</a>
-  <a class="knopf{% if nur == 'meine' %} aktiv{% endif %}" href="/meister?nur=meine">Meine Aufträge</a>
+  <a class="knopf{% if nur != 'meine' %} aktiv{% endif %}" href="/meister?nur=alle&reiter={{ reiter }}">Alle</a>
+  <a class="knopf{% if nur == 'meine' %} aktiv{% endif %}" href="/meister?nur=meine&reiter={{ reiter }}">Meine Aufträge</a>
+  {% endif %}
 </div>
 
-{% if not zeilen and nur == "meine" %}
-  <p>Du bist gerade für keinen Auftrag zuständig.</p>
-{% elif not zeilen %}
-  <p>Noch keine Aufträge. Lege oben den ersten an.</p>
-{% endif %}
+{# Reiter: Offen | Erledigt | Storniert | Papierkorb #}
+<div class="reiter" role="navigation" aria-label="Aufträge filtern">
+  {% for name, titel in [("offen", "Offen"), ("erledigt", "Erledigt"), ("storniert", "Storniert"), ("papierkorb", "Papierkorb")] %}
+    <a href="/meister?reiter={{ name }}&nur={{ nur }}" class="{% if reiter == name %}aktiv{% endif %}"
+       {% if reiter == name %}aria-current="page"{% endif %}>{% if name == "papierkorb" %}🗑 <span class="reiter-wort">{{ titel }}</span>{% else %}{{ titel }}{% endif %}
+       <span class="anzahl">{{ anzahl[name] }}</span></a>
+  {% endfor %}
+</div>
 
-<!-- Jeder Auftrag ist eine anklickbare Karte -->
-{% for z in zeilen %}
-  <a class="karte{% if z.neue_antwort %} neu{% endif %}" href="/meister/auftraege/{{ z.auftrag.id }}">
-    <div class="karte-kopf">
-      <span><span class="kennzeichen">{{ z.fahrzeug.kennzeichen }}</span> · {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}</span>
-      <span>
-        {% if z.neue_antwort %}<span class="status status-neu">🔔 Neue Kundenantwort</span>{% endif %}
-        <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
+{% if reiter == "papierkorb" %}
+  <p class="klein">Gelöschte Aufträge und Entwürfe bleiben hier {{ tage }} Tage, dann werden sie automatisch endgültig gelöscht.
+    {% if not ist_chef %}Endgültig löschen kann nur der Chef.{% endif %}</p>
+  {% if not papierkorb %}<p>Der Papierkorb ist leer.</p>{% endif %}
+  {% for e in papierkorb %}
+    <div class="karte">
+      <div class="karte-kopf">
+        <span><span class="kennzeichen">{{ e.fahrzeug.kennzeichen }}</span> · {{ e.fahrzeug.marke }} {{ e.fahrzeug.modell }}</span>
+        <span class="status">{{ "Auftrag" if e.art == "auftrag" else "KVA-Entwurf" }}</span>
+      </div>
+      <span class="klein">
+        {% if e.art == "auftrag" %}Auftrag {{ e.auftrag.id }}{% else %}Entwurf KVA {{ e.kva.id }} zu Auftrag {{ e.auftrag.id }}{% endif %}
+        · {{ e.kunde.name }} · gelöscht am {{ e.geloescht_am | ortszeit }}{% if e.von %} von {{ e.von }}{% endif %}
+        · wird am {{ (e.endet_am | ortszeit)[:10] }} endgültig gelöscht
       </span>
+      <div class="knopfreihe">
+        {% set pfad = "/meister/auftraege/" ~ e.id if e.art == "auftrag" else "/meister/kva/" ~ e.id %}
+        <a class="knopf" href="{{ pfad }}">Ansehen</a>
+        <form method="post" action="{{ pfad }}/wiederherstellen"><button type="submit" class="haupt">↩ Wiederherstellen</button></form>
+        {% if ist_chef %}
+        <form method="post" action="{{ pfad }}/endgueltig-loeschen"
+              onsubmit="return confirm('Endgültig löschen? Das kann man nicht rückgängig machen.')">
+          <button type="submit" class="leise">Endgültig löschen</button>
+        </form>
+        {% endif %}
+      </div>
     </div>
-    <span class="klein">Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}{% if z.zustaendig %} · 👤 {{ z.zustaendig }}{% endif %}</span>
-  </a>
-{% endfor %}
+  {% endfor %}
+{% else %}
+  {% if not zeilen and nur == "meine" %}
+    <p>Hier ist gerade kein Auftrag, für den du zuständig bist.</p>
+  {% elif not zeilen and reiter == "offen" %}
+    <p>Keine offenen Aufträge. Lege oben einen neuen an.</p>
+  {% elif not zeilen %}
+    <p>Hier ist noch nichts.</p>
+  {% endif %}
+
+  <!-- Jeder Auftrag ist eine anklickbare Karte -->
+  {% for z in zeilen %}
+    <a class="karte{% if z.neue_antwort %} neu{% endif %}" href="/meister/auftraege/{{ z.auftrag.id }}">
+      <div class="karte-kopf">
+        <span><span class="kennzeichen">{{ z.fahrzeug.kennzeichen }}</span> · {{ z.fahrzeug.marke }} {{ z.fahrzeug.modell }}</span>
+        <span>
+          {% if z.neue_antwort %}<span class="status status-neu">🔔 Neue Kundenantwort</span>{% endif %}
+          <span class="status status-{{ z.auftrag.status.value }}">{{ z.status_text }}</span>
+        </span>
+      </div>
+      <span class="klein">Auftrag {{ z.auftrag.id }} · {{ z.kunde.name }}{% if z.zustaendig %} · 👤 {{ z.zustaendig }}{% endif %}</span>
+    </a>
+  {% endfor %}
+{% endif %}
 {% endblock %}

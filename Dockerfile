@@ -8,6 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Texterkennung fuer eingescannte Preislisten/KVAs (kostenlos, mit deutscher Sprache)
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu \
+    && rm -rf /var/lib/apt/lists/*
+
 # Erst nur die Bibliotheks-Listen kopieren und installieren.
 # (Docker merkt sich diesen Schritt; bei Code-Aenderungen geht es dann schneller.)
 COPY requirements.txt requirements-server.txt ./

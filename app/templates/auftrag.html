@@ -11,7 +11,23 @@
   <button type="button" onclick="location.reload()">Seite neu laden</button></div>
 
 {% if gespeichert %}<div class="hinweis ok">✓ Gespeichert</div>{% endif %}
-{% if meldung == "kva_geloescht" %}<div class="hinweis ok">✓ Der Entwurf wurde gelöscht.</div>{% endif %}
+{% if meldung == "kva_geloescht" %}
+  <div class="hinweis ok zeile">✓ Der Entwurf liegt jetzt im Papierkorb (30 Tage wiederherstellbar).
+    {% if geloeschter_kva %}
+    <form method="post" action="/meister/kva/{{ geloeschter_kva }}/wiederherstellen" style="margin:0">
+      <button type="submit" class="klein-knopf">↩ Rückgängig</button>
+    </form>
+    {% endif %}
+  </div>
+{% elif meldung == "wiederhergestellt" %}<div class="hinweis ok">✓ Der Auftrag ist wiederhergestellt.</div>{% endif %}
+{% if im_papierkorb %}
+  <div class="hinweis fehler zeile"><span><b>Dieser Auftrag liegt im Papierkorb.</b>
+    Er wird am {{ (papierkorb_bis | ortszeit)[:10] }} endgültig gelöscht.</span>
+    <form method="post" action="/meister/auftraege/{{ auftrag.id }}/wiederherstellen" style="margin:0">
+      <button type="submit" class="klein-knopf">↩ Wiederherstellen</button>
+    </form>
+  </div>
+{% endif %}
 {% if fehler %}<div class="hinweis fehler">{{ fehler }}</div>{% endif %}
 {% if storniert %}<div class="hinweis fehler"><b>Dieser Auftrag ist storniert.</b> Der Kunde sieht unter seinem Link „storniert“ und kann nicht mehr zustimmen.</div>{% endif %}
 <div id="offen-bei" class="hinweis warnung" {% if not offen_bei %}hidden{% endif %}>
@@ -92,7 +108,7 @@
   {% endfor %}
 {% endif %}
 
-{% if storniert %}
+{% if storniert or im_papierkorb %}
   <h2>Befund</h2>
   <div class="karte">{{ auftrag.befund or "–" }}</div>
 {% elif erstellt_gerade %}
@@ -134,13 +150,14 @@
 {% endif %}
 
 {# Ganz unten: Auftrag loeschen (solange der Kunde nichts bekommen hat) oder stornieren #}
-{% if not storniert and not rechnungen %}
+{% if not storniert and not rechnungen and not im_papierkorb %}
   <details class="karte" style="margin-top:28px">
     <summary>Auftrag {{ "löschen" if loeschbar else "stornieren" }}</summary>
     {% if loeschbar %}
-      <p class="klein">Der Kunde hat noch keinen Kostenvoranschlag bekommen. Der Auftrag und seine Entwürfe werden ganz gelöscht.</p>
+      <p class="klein">Der Kunde hat noch keinen Kostenvoranschlag bekommen. Der Auftrag kommt in den Papierkorb
+        und kann dort 30 Tage lang wiederhergestellt werden.</p>
       <form method="post" action="/meister/auftraege/{{ auftrag.id }}/loeschen"
-            onsubmit="return confirm('Auftrag {{ fahrzeug.kennzeichen }} wirklich löschen? Das kann man nicht rückgängig machen.')">
+            onsubmit="return confirm('Auftrag {{ fahrzeug.kennzeichen }} in den Papierkorb legen?')">
         <button type="submit" class="rot">Auftrag löschen</button>
       </form>
     {% else %}

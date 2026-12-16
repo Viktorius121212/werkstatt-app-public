@@ -22,16 +22,17 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session, select
 
-from app import fehlerprotokoll
-from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, anzeigename,
+from app import fehlerprotokoll, papierkorb
+from app.anmeldung import (aktuelle_werkstatt, aktueller_nutzer, anzeigename, nur_chef,
                            nutzer_der_werkstatt)
+from app.papierkorb import auftrag_loeschbar
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
 from app.ki import KI_AKTIV, hole_ki
 from app.kundenlink import jetzt, kundenlink, nachricht_an_kunden, whatsapp_link
 from app.kva import positionen_holen, summen_berechnen
 from app.vorlagen import STATUS_TEXT, templates
-from app.modelle import (Auftrag, AuftragAnwesenheit, Auftragsstatus, Fahrzeug,
+from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug,
                          Kostenvoranschlag, KundenEntscheidung, KVAStatus, Kunde, Nutzer,
                          Rechnung, Werkstatt)
 from app.rechnung import bedient_von_name, heute, kva_als_pdf
@@ -56,16 +57,36 @@ def hole_auftrag_oder_404(session: Session, auftrag_id: int, werkstatt: Werkstat
 
 # --- Seite 1: Auftragsliste -------------------------------------------------
 
+REITER = {
+    # Reiter oben in der Auftragsliste: welche Status gehoeren wohin?
+    "offen": [Auftragsstatus.OFFEN, Auftragsstatus.KVA_ERSTELLT, Auftragsstatus.GESENDET,
+              Auftragsstatus.FREIGEGEBEN, Auftragsstatus.ABGELEHNT],
+    "erledigt": [Auftragsstatus.ERLEDIGT, Auftragsstatus.ABGERECHNET],
+    "storniert": [Auftragsstatus.STORNIERT],
+}
+
+
 @router.get("")
-def auftragsliste(request: Request, nur: str = "alle", meldung: str = "", session: Session = Depends(hole_session),
+def auftragsliste(request: Request, nur: str = "alle", reiter: str = "offen", meldung: str = "",
+                  id: Optional[int] = None, text: str = "",
+                  session: Session = Depends(hole_session),
                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                   nutzer: Nutzer = Depends(aktueller_nutzer)):
-    """Alle Auftraege der Werkstatt. Mit ?nur=meine nur die, fuer die ich zustaendig bin."""
-    abfrage = select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id)
+    """Auftraege der Werkstatt, aufgeteilt in Reiter: Offen | Erledigt | Storniert | Papierkorb.
+    Mit ?nur=meine nur die, fuer die ich zustaendig bin."""
+    if reiter not in REITER and reiter != "papierkorb":
+        reiter = "offen"
+    papierkorb.aufraeumen(session, werkstatt.id)  # Aelter als 30 Tage -> endgueltig weg
+    namen = {n.id: anzeigename(n) for n in nutzer_der_werkstatt(session, werkstatt.id)}
+
+    abfrage = select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id,
+                                    Auftrag.geloescht_am == None)  # noqa: E711
     if nur == "meine":
         abfrage = abfrage.where(Auftrag.zustaendig_id == nutzer.id)
-    auftraege = session.exec(abfrage.order_by(Auftrag.id.desc())).all()
-    namen = {n.id: anzeigename(n) for n in nutzer_der_werkstatt(session, werkstatt.id)}
+    alle = session.exec(abfrage.order_by(Auftrag.id.desc())).all()
+    korb = papierkorb.inhalt(session, werkstatt.id, namen)
+    anzahl = {name: sum(1 for a in alle if a.status in status) for name, status in REITER.items()}
+    anzahl["papierkorb"] = len(korb)
 
     # Auftraege, bei denen eine Kundenantwort noch nicht angeschaut wurde
     mit_neuer_antwort = set(session.exec(
@@ -75,7 +96,9 @@ def auftragsliste(request: Request, nur: str = "alle", meldung: str = "", sessio
     ).all())
 
     zeilen = []
-    for auftrag in auftraege:
+    for auftrag in alle:
+        if reiter == "papierkorb" or auftrag.status not in REITER[reiter]:
+            continue
         fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
         kunde = session.get(Kunde, fahrzeug.kunde_id)
         zeilen.append({
@@ -88,14 +111,18 @@ def auftragsliste(request: Request, nur: str = "alle", meldung: str = "", sessio
         })
 
     return templates.TemplateResponse(request, "auftragsliste.html", {
-        "zeilen": zeilen, "nur": nur, "meldung": meldung, "zustand": liste_zustand(session, werkstatt)})
+        "zeilen": zeilen, "nur": nur, "reiter": reiter, "anzahl": anzahl,
+        "papierkorb": korb if reiter == "papierkorb" else [],
+        "tage": papierkorb.AUFBEWAHRUNG_TAGE,
+        "meldung": meldung, "geloescht_id": id, "fehlertext": text,
+        "zustand": liste_zustand(session, werkstatt)})
 
 
 # --- Seite 2: Ein Auftrag ---------------------------------------------------
 
 @router.get("/auftraege/{auftrag_id}")
 def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
-                  fehler: str = "", meldung: str = "",
+                  fehler: str = "", meldung: str = "", kva: Optional[int] = None,
                   session: Session = Depends(hole_session),
                   werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                   nutzer: Nutzer = Depends(aktueller_nutzer)):
@@ -105,11 +132,14 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
     # Alle KVAs zu diesem Auftrag, neuester zuerst
     kvas = session.exec(
         select(Kostenvoranschlag)
-        .where(Kostenvoranschlag.auftrag_id == auftrag.id)
+        .where(Kostenvoranschlag.auftrag_id == auftrag.id,
+               Kostenvoranschlag.geloescht_am == None)  # noqa: E711  (Papierkorb nicht zeigen)
         .order_by(Kostenvoranschlag.id.desc())
     ).all()
     entwurf = offener_entwurf(session, auftrag.id)
-    auftrag_anwesenheit_melden(session, auftrag, nutzer)
+    im_papierkorb = auftrag.geloescht_am is not None
+    if not im_papierkorb:
+        auftrag_anwesenheit_melden(session, auftrag, nutzer)
     offen_bei = wer_hat_auftrag_offen(session, auftrag, nutzer)
     return templates.TemplateResponse(request, "auftrag.html", {
         "auftrag": auftrag, "fahrzeug": fahrzeug, "kunde": kunde, "kvas": kvas,
@@ -126,6 +156,10 @@ def auftrag_seite(auftrag_id: int, request: Request, gespeichert: bool = False,
         "loeschbar": auftrag_loeschbar(session, auftrag),
         "storniert": auftrag.status == Auftragsstatus.STORNIERT,
         "ki_aktiv": KI_AKTIV,
+        # Papierkorb: ganzer Auftrag geloescht? / gerade geloeschter Entwurf (fuer "Rueckgaengig")
+        "im_papierkorb": im_papierkorb,
+        "papierkorb_bis": papierkorb.endet_am(auftrag.geloescht_am) if im_papierkorb else None,
+        "geloeschter_kva": kva,
     })
 
 
@@ -195,7 +229,9 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
     return templates.TemplateResponse(request, "kva.html", {
         "kva": kva, "auftrag": auftrag, "fahrzeug": fahrzeug, "werkstatt": werkstatt,
         "kunde": kunde, "positionen": positionen, "summen": summen,
-        "gesperrt": kva.status != KVAStatus.ENTWURF or auftrag.status == Auftragsstatus.STORNIERT,
+        "gesperrt": (kva.status != KVAStatus.ENTWURF or auftrag.status == Auftragsstatus.STORNIERT
+                     or kva.geloescht_am is not None or auftrag.geloescht_am is not None),
+        "im_papierkorb": kva.geloescht_am is not None or auftrag.geloescht_am is not None,
         "link": link, "whatsapp_link": wa_link, "email_aktiv": email_aktiv(),
         "meldung": meldung, "fehler": fehler,
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
@@ -284,11 +320,11 @@ def auftrag_zustand(session: Session, auftrag: Auftrag) -> str:
     session.refresh(auftrag)
     kvas = session.exec(select(Kostenvoranschlag).where(
         Kostenvoranschlag.auftrag_id == auftrag.id).order_by(Kostenvoranschlag.id)).all()
-    teile = [auftrag.status.value, str(auftrag.zustaendig_id or ""),
+    teile = [auftrag.status.value, str(auftrag.zustaendig_id or ""), str(auftrag.geloescht_am is not None),
              anzeigename(wer_erstellt_gerade(session, auftrag))]
     for k in kvas:
         teile.append(f"{k.id}:{k.status.value}:{k.kunde_entscheidung and k.kunde_entscheidung.value}"
-                     f":{k.ersetzt_durch_id}:{k.antwort_ungelesen}")
+                     f":{k.ersetzt_durch_id}:{k.antwort_ungelesen}:{k.geloescht_am is not None}")
     rechnungen = session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).all()
     teile.append(f"R{len(rechnungen)}")
     return "|".join(teile)
@@ -298,7 +334,7 @@ def liste_zustand(session: Session, werkstatt: Werkstatt) -> str:
     teile = []
     for a in session.exec(select(Auftrag).where(Auftrag.werkstatt_id == werkstatt.id)
                           .order_by(Auftrag.id)).all():
-        teile.append(f"{a.id}:{a.status.value}:{a.zustaendig_id}")
+        teile.append(f"{a.id}:{a.status.value}:{a.zustaendig_id}:{a.geloescht_am is not None}")
     neu = session.exec(select(Kostenvoranschlag.id).where(
         Kostenvoranschlag.werkstatt_id == werkstatt.id,
         Kostenvoranschlag.antwort_ungelesen == True)).all()  # noqa: E712
@@ -340,13 +376,43 @@ def kva_pdf(kva_id: int, herunterladen: bool = False, session: Session = Depends
 
 @router.post("/kva/{kva_id}/loeschen")
 def kva_loeschen_formular(kva_id: int, session: Session = Depends(hole_session),
-                          werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                          werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                          nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Entwurf in den Papierkorb (30 Tage wiederherstellbar)."""
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     if kva.status != KVAStatus.ENTWURF:
         return RedirectResponse(f"/meister/kva/{kva_id}?fehler=" + quote(
             "Gesendete Kostenvoranschläge können nicht gelöscht werden."), status_code=303)
-    auftrag_id = entwurf_loeschen(session, kva)
-    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?meldung=kva_geloescht", status_code=303)
+    if kva.geloescht_am is not None:
+        return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
+    auftrag_id = entwurf_loeschen(session, kva, nutzer)
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?meldung=kva_geloescht&kva={kva_id}",
+                            status_code=303)
+
+
+@router.post("/kva/{kva_id}/wiederherstellen")
+def kva_wiederherstellen(kva_id: int, session: Session = Depends(hole_session),
+                         werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    if kva.geloescht_am is None:
+        return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
+    try:
+        papierkorb.entwurf_wiederherstellen(session, kva)
+    except HTTPException as fehler:
+        if fehler.status_code != 409:
+            raise
+        return RedirectResponse(f"/meister?reiter=papierkorb&meldung=fehler&text={quote(fehler.detail)}",
+                                status_code=303)
+    return RedirectResponse(f"/meister/kva/{kva_id}?meldung=wiederhergestellt", status_code=303)
+
+
+@router.post("/kva/{kva_id}/endgueltig-loeschen")
+def kva_endgueltig_loeschen(kva_id: int, session: Session = Depends(hole_session),
+                            werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                            chef: Nutzer = Depends(nur_chef)):
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    papierkorb.entwurf_endgueltig_loeschen(session, kva)
+    return RedirectResponse("/meister?reiter=papierkorb&meldung=endgueltig", status_code=303)
 
 
 @router.post("/kva/{kva_id}/neu-mit-ki")
@@ -365,34 +431,40 @@ def kva_neu_mit_ki(kva_id: int, session: Session = Depends(hole_session), ki=Dep
     return RedirectResponse(f"/meister/kva/{kva_id}?meldung={meldung}", status_code=303)
 
 
-# --- Auftrag loeschen oder stornieren -----------------------------------------------
-
-def auftrag_loeschbar(session: Session, auftrag: Auftrag) -> bool:
-    """Loeschen geht nur, solange der Kunde nichts bekommen hat und es keine Rechnung gibt."""
-    gesendet = session.exec(select(Kostenvoranschlag.id).where(
-        Kostenvoranschlag.auftrag_id == auftrag.id,
-        Kostenvoranschlag.status != KVAStatus.ENTWURF)).first()
-    rechnung = session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).first()
-    return gesendet is None and rechnung is None
-
+# --- Auftrag loeschen (Papierkorb) oder stornieren ------------------------------------
 
 @router.post("/auftraege/{auftrag_id}/loeschen")
 def auftrag_loeschen(auftrag_id: int, session: Session = Depends(hole_session),
-                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                     nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Auftrag in den Papierkorb (30 Tage wiederherstellbar)."""
     auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
     if not auftrag_loeschbar(session, auftrag):
         return RedirectResponse(f"/meister/auftraege/{auftrag_id}?fehler=" + quote(
             "Dieser Auftrag kann nicht mehr gelöscht werden (der Kunde hat schon einen "
             "Kostenvoranschlag bekommen). Bitte stattdessen stornieren."), status_code=303)
-    for kva in session.exec(select(Kostenvoranschlag).where(
-            Kostenvoranschlag.auftrag_id == auftrag.id)).all():
-        entwurf_loeschen(session, kva)
-    for a in session.exec(select(AuftragAnwesenheit).where(
-            AuftragAnwesenheit.auftrag_id == auftrag.id)).all():
-        session.delete(a)
-    session.delete(auftrag)
-    session.commit()
-    return RedirectResponse("/meister?meldung=auftrag_geloescht", status_code=303)
+    papierkorb.auftrag_in_papierkorb(session, auftrag, nutzer)
+    return RedirectResponse(f"/meister?meldung=auftrag_geloescht&id={auftrag_id}", status_code=303)
+
+
+@router.post("/auftraege/{auftrag_id}/wiederherstellen")
+def auftrag_wiederherstellen(auftrag_id: int, session: Session = Depends(hole_session),
+                             werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    papierkorb.auftrag_wiederherstellen(session, auftrag)
+    return RedirectResponse(f"/meister/auftraege/{auftrag_id}?meldung=wiederhergestellt",
+                            status_code=303)
+
+
+@router.post("/auftraege/{auftrag_id}/endgueltig-loeschen")
+def auftrag_endgueltig_loeschen(auftrag_id: int, session: Session = Depends(hole_session),
+                                werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                                chef: Nutzer = Depends(nur_chef)):
+    auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    if auftrag.geloescht_am is None:
+        raise HTTPException(409, "Nur Aufträge aus dem Papierkorb können endgültig gelöscht werden.")
+    papierkorb.auftrag_endgueltig_loeschen(session, auftrag)
+    return RedirectResponse("/meister?reiter=papierkorb&meldung=endgueltig", status_code=303)
 
 
 @router.post("/auftraege/{auftrag_id}/stornieren")
@@ -400,6 +472,8 @@ def auftrag_stornieren(auftrag_id: int, session: Session = Depends(hole_session)
                        werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
     """Auftrag abbrechen. Bleibt zur Nachverfolgung sichtbar, der Kundenlink zeigt "storniert"."""
     auftrag = hole_auftrag_oder_404(session, auftrag_id, werkstatt)
+    if auftrag.geloescht_am is not None:
+        return RedirectResponse(f"/meister/auftraege/{auftrag_id}", status_code=303)
     if session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).first():
         return RedirectResponse(f"/meister/auftraege/{auftrag_id}?fehler=" + quote(
             "Es gibt schon eine Rechnung. Ein abgerechneter Auftrag kann nicht storniert werden."),

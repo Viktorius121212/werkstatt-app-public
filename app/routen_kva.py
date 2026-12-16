@@ -99,6 +99,9 @@ def stand_hochzaehlen(session: Session, kva: Kostenvoranschlag, erwartet: Option
 
 
 def nur_im_entwurf(kva: Kostenvoranschlag) -> None:
+    if kva.geloescht_am is not None:
+        raise HTTPException(409, "Dieser Entwurf liegt im Papierkorb. Erst wiederherstellen, "
+                                 "dann kann er geändert werden.")
     if kva.status != KVAStatus.ENTWURF:
         raise HTTPException(409, "Dieser KVA wurde schon an den Kunden gesendet und kann "
                                  "nicht mehr geändert werden. Bitte Seite neu laden.")
@@ -121,6 +124,7 @@ class KVAGibtEsSchon(HTTPException):
 def offener_entwurf(session: Session, auftrag_id: int) -> Optional[Kostenvoranschlag]:
     return session.exec(select(Kostenvoranschlag).where(
         Kostenvoranschlag.auftrag_id == auftrag_id,
+        Kostenvoranschlag.geloescht_am == None,  # noqa: E711  (Papierkorb zaehlt nicht)
         Kostenvoranschlag.status == KVAStatus.ENTWURF)).first()
 
 
@@ -182,6 +186,8 @@ def kva_aus_befund_erzeugen(auftrag_id: int, eingabe: BefundEingabe,
         raise HTTPException(404, "Auftrag nicht gefunden")
     if auftrag.status == Auftragsstatus.STORNIERT:
         raise HTTPException(409, "Der Auftrag ist storniert.")
+    if auftrag.geloescht_am is not None:
+        raise HTTPException(409, "Der Auftrag liegt im Papierkorb.")
     befund = eingabe.befund or auftrag.befund
     if not befund.strip():
         raise HTTPException(400, "Befund ist leer")
@@ -325,35 +331,46 @@ def kva_ueberarbeiten_schalter(kva_id: int, session: Session = Depends(hole_sess
     return kva_anzeigen(session, neu)
 
 
-def entwurf_loeschen(session: Session, kva: Kostenvoranschlag) -> int:
-    """Loescht einen Entwurf (nur solange er nie beim Kunden war). Gibt die Auftrags-Nr. zurueck.
+def entwurf_loeschen(session: Session, kva: Kostenvoranschlag,
+                     nutzer: Optional[Nutzer] = None) -> int:
+    """Legt einen Entwurf in den Papierkorb (nur solange er nie beim Kunden war).
+    Gibt die Auftrags-Nr. zurueck.
 
     War es die Ueberarbeitung eines abgelehnten KVA, gilt danach wieder der alte
-    (und der Auftrag steht wieder auf "abgelehnt").
+    (und der Auftrag steht wieder auf "abgelehnt"). Ganz geloescht wird erst nach
+    30 Tagen (siehe papierkorb.py).
     """
     nur_im_entwurf(kva)
     auftrag = session.get(Auftrag, kva.auftrag_id)
-    for p in positionen_holen(session, kva.id):
-        session.delete(p)
     for a in session.exec(select(KVAAnwesenheit).where(KVAAnwesenheit.kva_id == kva.id)).all():
         session.delete(a)
     if kva.vorgaenger_id:
         alt = session.get(Kostenvoranschlag, kva.vorgaenger_id)
         alt.ersetzt_durch_id = None
         session.add(alt)
+    kva.geloescht_am = jetzt()
+    kva.geloescht_von_id = nutzer.id if nutzer else None
+    session.add(kva)
     session.flush()
-    session.delete(kva)
-    session.flush()
-    auftrag.status = auftragsstatus_nach_kvas(session, auftrag)
-    session.add(auftrag)
+    status_neu_berechnen(session, auftrag)
     session.commit()
     return auftrag.id
+
+
+def status_neu_berechnen(session: Session, auftrag: Auftrag) -> None:
+    """Nach Loeschen/Wiederherstellen eines Entwurfs. Storniert bleibt storniert."""
+    if auftrag.status in (Auftragsstatus.STORNIERT, Auftragsstatus.ERLEDIGT,
+                          Auftragsstatus.ABGERECHNET):
+        return
+    auftrag.status = auftragsstatus_nach_kvas(session, auftrag)
+    session.add(auftrag)
 
 
 def auftragsstatus_nach_kvas(session: Session, auftrag: Auftrag) -> Auftragsstatus:
     """Welcher Status passt zum Auftrag, wenn man nur auf seine (verbliebenen) KVAs schaut?"""
     aktuell = session.exec(select(Kostenvoranschlag).where(
-        Kostenvoranschlag.auftrag_id == auftrag.id, Kostenvoranschlag.ersetzt_durch_id == None)  # noqa: E711
+        Kostenvoranschlag.auftrag_id == auftrag.id, Kostenvoranschlag.ersetzt_durch_id == None,  # noqa: E711
+        Kostenvoranschlag.geloescht_am == None)  # noqa: E711
         .order_by(Kostenvoranschlag.id.desc())).first()
     if aktuell is None:
         return Auftragsstatus.OFFEN
@@ -368,10 +385,11 @@ def auftragsstatus_nach_kvas(session: Session, auftrag: Auftrag) -> Auftragsstat
 
 @router.delete("/kva/{kva_id}")
 def kva_loeschen(kva_id: int, session: Session = Depends(hole_session),
-                 werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
-    """Entwurf loeschen. Gesendete KVAs bleiben (der Kunde hat sie ja gesehen)."""
+                 werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                 nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Entwurf in den Papierkorb. Gesendete KVAs bleiben (der Kunde hat sie ja gesehen)."""
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
-    return {"auftrag_id": entwurf_loeschen(session, kva)}
+    return {"auftrag_id": entwurf_loeschen(session, kva, nutzer)}
 
 
 def neu_mit_ki(session: Session, kva: Kostenvoranschlag, ki, nutzer: Nutzer) -> bool:

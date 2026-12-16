@@ -9,6 +9,12 @@
 {% if not darf_aendern %}
   <div class="hinweis info">Die Preisliste kann nur der Chef ändern. Du kannst sie ansehen.</div>
 {% endif %}
+{% if neu or geaendert %}
+  <div class="hinweis ok">✓ Import übernommen: {{ neu }} neu{% if geaendert %}, {{ geaendert }} Preis{{ "e" if geaendert != 1 }} geändert{% endif %}.</div>
+{% endif %}
+{% if darf_aendern %}
+  <p><a class="knopf haupt" href="/meister/preisliste/import">📥 Preisliste importieren (Excel, CSV, PDF, Scan)</a></p>
+{% endif %}
 
 {% for p in preise %}
   <form method="post" action="/meister/preisliste/{{ p.id }}" class="karte raster">
