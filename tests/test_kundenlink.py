@@ -183,3 +183,9 @@ def test_basis_url_mit_leerzeichen(monkeypatch):
     from app.kundenlink import kundenlink
     monkeypatch.setenv("BASIS_URL", ' "http://192.168.178.61:8000/" ')
     assert kundenlink(None, "abc") == "http://192.168.178.61:8000/k/abc"
+
+
+def test_qr_code_auf_der_kva_seite(client, session):
+    kva = freigegebener_kva(client, session)
+    seite = client.get(f"/meister/kva/{kva.id}").text
+    assert "QR-Code zum Abscannen" in seite and "<svg" in seite
