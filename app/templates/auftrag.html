@@ -102,7 +102,7 @@
       KVA {{ k.id }}{% if k.version > 1 %} (Version {{ k.version }}){% endif %} –
       {% if k.ersetzt_durch_id %}ersetzt durch neue Version
       {% elif k.kunde_entscheidung %}{{ 'Kunde hat zugestimmt' if k.kunde_entscheidung.value == 'angenommen' else 'Kunde hat abgelehnt' }}
-      {% elif k.status.value == "freigegeben" %}an Kunden gesendet, wartet auf Antwort
+      {% elif k.status.value == "freigegeben" %}an Kunden gesendet{% if k.gesendet_weg %} per {{ WEGE[k.gesendet_weg] }}{% endif %}{% if k.gesendet_am %} ({{ k.gesendet_am | ortszeit }}){% endif %}, {{ "vom Kunden geöffnet, " if k.kunde_geoeffnet_am else "" }}wartet auf Antwort
       {% else %}Entwurf{% endif %}
     </a>
   {% endfor %}

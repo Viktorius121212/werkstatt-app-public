@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from app import fehlerprotokoll, papierkorb
@@ -35,13 +36,15 @@ from app.vorlagen import STATUS_TEXT, templates
 from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug,
                          Kostenvoranschlag, KundenEntscheidung, KVAStatus, Kunde, Nutzer,
                          Rechnung, Werkstatt)
-from app.rechnung import bedient_von_name, heute, kva_als_pdf
+from app.rechnung import heute, kva_pdf_erzeugen
 from app.routen_kva import (BefundEingabe, hole_kva_oder_404, kva_aus_befund_erzeugen,
                             KVAGibtEsSchon, andere_bearbeiter, anwesenheit_melden,
                             kva_freigeben, offener_entwurf, wer_erstellt_gerade,
                             auftrag_anwesenheit_melden, wer_hat_auftrag_offen,
                             kva_ueberarbeiten_schalter, entwurf_loeschen, neu_mit_ki)
 from app.routen_kunde import entscheidung_speichern
+from app import protokoll
+from app.routen_kva import freigeben_vorbereiten
 
 # Alle Seiten hier nur mit Login (Baustein 6)
 router = APIRouter(prefix="/meister", include_in_schema=False,
@@ -200,7 +203,7 @@ def qr_svg(link: str) -> str:
 # --- Seite 3: KVA bearbeiten ------------------------------------------------
 
 @router.get("/kva/{kva_id:int}")
-def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "",
+def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = "", kopiert: bool = False,
               session: Session = Depends(hole_session),
               werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
               nutzer: Nutzer = Depends(aktueller_nutzer)):
@@ -240,7 +243,7 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
                      or kva.geloescht_am is not None or auftrag.geloescht_am is not None),
         "im_papierkorb": kva.geloescht_am is not None or auftrag.geloescht_am is not None,
         "link": link, "whatsapp_link": wa_link, "qr_code": qr_code, "email_aktiv": email_aktiv(),
-        "meldung": meldung, "fehler": fehler,
+        "meldung": meldung, "fehler": fehler, "kopiert": kopiert,
         "rechnung": session.exec(select(Rechnung).where(Rechnung.kva_id == kva.id)).first(),
         "heute": heute().isoformat(),
         "vorgaenger": vorgaenger,
@@ -249,6 +252,9 @@ def kva_seite(kva_id: int, request: Request, meldung: str = "", fehler: str = ""
         "ohne_preis": [p for p in positionen if p.preis_fehlt],
         "storniert": auftrag.status == Auftragsstatus.STORNIERT,
         "zustand": auftrag_zustand(session, auftrag),
+        "verlauf": protokoll.verlauf(session, kva.id),
+        "gesendet_von": anzeigename(session.get(Nutzer, kva.gesendet_von_id)) if kva.gesendet_von_id else "",
+        "wege": protokoll.WEGE,
     })
 
 
@@ -264,14 +270,94 @@ def kva_freigeben_formular(kva_id: int, stand: Optional[int] = Form(None),
                            session: Session = Depends(hole_session),
                            werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
                            nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Ersatz, falls JavaScript aus ist: senden ohne Auswahl (Weg "Link")."""
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
     try:
-        kva_freigeben(kva_id, stand, session, werkstatt, nutzer)  # Schalter aus Baustein 2
+        freigeben_vorbereiten(session, kva, stand, nutzer)
     except HTTPException as fehler:
         if fehler.status_code != 409:
             raise
         return RedirectResponse(f"/meister/kva/{kva_id}?fehler={quote(fehler.detail)}",
                                 status_code=303)
+    gesendet_vermerken(session, kva, "link", nutzer)
+    session.commit()
     return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
+
+
+def gesendet_vermerken(session: Session, kva: Kostenvoranschlag, weg: str, nutzer: Nutzer,
+                       details: Optional[str] = None) -> None:
+    """Merkt sich: wie, wann, von wem gesendet - am KVA und im Protokoll (ohne commit)."""
+    kva.gesendet_am = jetzt()
+    kva.gesendet_weg = weg
+    kva.gesendet_von_id = nutzer.id
+    session.add(kva)
+    summen = summen_berechnen(positionen_holen(session, kva.id), kva.mwst_prozent)
+    text = f"Version {kva.version}, {summen['brutto_cent'] / 100:.2f} € brutto".replace(".", ",")
+    protokoll.eintragen(session, kva, f"An Kunden gesendet: {protokoll.WEGE.get(weg, weg)}",
+                        anzeigename(nutzer), f"{text}. {details}" if details else text)
+
+
+class SendenEingabe(BaseModel):
+    weg: str                      # whatsapp | email | qr | link
+    stand: Optional[int] = None   # Stand des Entwurfs auf dem Bildschirm
+    an: Optional[str] = None      # E-Mail-Adresse (nur bei weg=email)
+
+
+@router.post("/kva/{kva_id}/senden")
+def kva_senden(kva_id: int, eingabe: SendenEingabe, request: Request,
+               session: Session = Depends(hole_session),
+               werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+               nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """"An Kunden senden" mit Auswahl: E-Mail, WhatsApp, QR-Code oder Link kopieren.
+
+    Ist der KVA noch Entwurf, wird er jetzt freigegeben (gesperrt, Kundenlink entsteht).
+    Wurde er schon gesendet und der Kunde hat noch nicht geantwortet, kann man ihn
+    auf einem anderen Weg noch einmal schicken. Antwort: Link und WhatsApp-Adresse
+    (das Oeffnen von WhatsApp / Kopieren macht der Browser).
+    """
+    if eingabe.weg not in protokoll.WEGE:
+        raise HTTPException(400, "Unbekannter Weg")
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    if kva.status == KVAStatus.ENTWURF:
+        freigeben_vorbereiten(session, kva, eingabe.stand, nutzer)
+        session.flush()
+    elif kva.ersetzt_durch_id or kva.kunde_entscheidung is not None:
+        raise HTTPException(409, "Der Kunde hat schon geantwortet (oder es gibt eine neuere Version).")
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    if auftrag.status == Auftragsstatus.STORNIERT:
+        raise HTTPException(409, "Der Auftrag ist storniert.")
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    kunde = session.get(Kunde, fahrzeug.kunde_id)
+    summen = summen_berechnen(positionen_holen(session, kva.id), kva.mwst_prozent)
+    link = kundenlink(request, kva.kunden_token)
+    text = nachricht_an_kunden(kunde.name, fahrzeug.kennzeichen, summen["brutto_cent"],
+                               link, werkstatt.name)
+    details = None
+    if eingabe.weg == "email":
+        an = (eingabe.an or kunde.email or "").strip()
+        if not email_aktiv():
+            session.rollback()
+            raise HTTPException(409, "E-Mail-Versand ist noch nicht eingerichtet.")
+        if "@" not in an:
+            session.rollback()
+            raise HTTPException(409, "Bitte eine E-Mail-Adresse des Kunden eintragen.")
+        try:
+            email_senden(an, f"Ihr Kostenvoranschlag für {fahrzeug.kennzeichen}",
+                         text, werkstatt.name, werkstatt.email)
+        except Exception as fehler:
+            session.rollback()  # nichts gesendet -> bleibt, wie es war
+            fehlerprotokoll.melden(session, "E-Mail an Kunden", repr(fehler), werkstatt_id=werkstatt.id)
+            raise HTTPException(409, "Die E-Mail konnte gerade nicht verschickt werden. "
+                                     "Bitte WhatsApp, QR-Code oder Link nehmen.")
+        if not kunde.email:
+            kunde.email = an
+            session.add(kunde)
+        kva.email_gesendet_am = jetzt()
+        details = f"an {an}"
+    gesendet_vermerken(session, kva, eingabe.weg, nutzer, details)
+    session.commit()
+    return {"ok": True, "link": link, "whatsapp": whatsapp_link(kunde.telefon, text),
+            "ziel": f"/meister/kva/{kva.id}?meldung=gesendet_{eingabe.weg}"}
 
 
 @router.post("/kva/{kva_id}/email")
@@ -303,6 +389,7 @@ def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
         session.add(kunde)
     kva.email_gesendet_am = jetzt()
     session.add(kva)
+    protokoll.eintragen(session, kva, "An Kunden gesendet: E-Mail", None, f"an {an.strip()}")
     session.commit()
     return RedirectResponse(f"/meister/kva/{kva_id}?meldung=email_ok", status_code=303)
 
@@ -310,12 +397,14 @@ def kva_per_email(kva_id: int, request: Request, an: str = Form(...),
 @router.post("/kva/{kva_id}/telefonisch")
 def kva_telefonisch(kva_id: int, entscheidung: KundenEntscheidung = Form(...),
                     session: Session = Depends(hole_session),
-                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                    nutzer: Nutzer = Depends(aktueller_nutzer)):
     """Kunde hat am Telefon zu- oder abgesagt: Meister traegt es ein."""
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     if kva.status != KVAStatus.FREIGEGEBEN:
         raise HTTPException(409, "Erst freigeben")
-    entscheidung_speichern(session, kva, entscheidung, telefonisch=True)
+    entscheidung_speichern(session, kva, entscheidung, telefonisch=True,
+                           wer=anzeigename(nutzer))
     return RedirectResponse(f"/meister/kva/{kva_id}", status_code=303)
 
 
@@ -331,7 +420,8 @@ def auftrag_zustand(session: Session, auftrag: Auftrag) -> str:
              anzeigename(wer_erstellt_gerade(session, auftrag))]
     for k in kvas:
         teile.append(f"{k.id}:{k.status.value}:{k.kunde_entscheidung and k.kunde_entscheidung.value}"
-                     f":{k.ersetzt_durch_id}:{k.antwort_ungelesen}:{k.geloescht_am is not None}")
+                     f":{k.ersetzt_durch_id}:{k.antwort_ungelesen}:{k.geloescht_am is not None}"
+                     f":{k.gesendet_weg}:{k.kunde_geoeffnet_am is not None}")
     rechnungen = session.exec(select(Rechnung.id).where(Rechnung.auftrag_id == auftrag.id)).all()
     teile.append(f"R{len(rechnungen)}")
     return "|".join(teile)
@@ -364,12 +454,7 @@ def zustand_auftrag(auftrag_id: int, session: Session = Depends(hole_session),
 # --- KVA als PDF, Entwurf loeschen, nochmal mit KI ------------------------------------
 
 def kva_pdf_antwort(session: Session, kva: Kostenvoranschlag, herunterladen: bool) -> Response:
-    auftrag = session.get(Auftrag, kva.auftrag_id)
-    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
-    kunde = session.get(Kunde, fahrzeug.kunde_id)
-    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
-    pdf = kva_als_pdf(kva, werkstatt, kunde, fahrzeug, positionen_holen(session, kva.id),
-                      bedient_von_name(session, auftrag))
+    pdf = kva_pdf_erzeugen(session, kva)
     art = "attachment" if herunterladen else "inline"
     return Response(pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'{art}; filename="Kostenvoranschlag_KV-{kva.id:05d}.pdf"'})

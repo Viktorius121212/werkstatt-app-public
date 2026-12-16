@@ -10,7 +10,7 @@
 {% block inhalt %}
 <h1>Ihr Kostenvoranschlag{% if kva.version > 1 %} (überarbeitet){% endif %}</h1>
 <div class="karte">
-  <b>Fahrzeug:</b> {{ fahrzeug.kennzeichen }} · {{ fahrzeug.marke }} {{ fahrzeug.modell }}<br>
+  <b>Fahrzeug:</b> {{ fahrzeug.kennzeichen }}{% if fahrzeug.marke or fahrzeug.modell %} · {{ fahrzeug.marke or "" }} {{ fahrzeug.modell or "" }}{% endif %}<br>
   <b>Erstellt am:</b> {{ kva.erstellt_am | ortszeit }}
 </div>
 
@@ -55,6 +55,8 @@
   </details>
 {% elif kva.kunde_entscheidung.value == "angenommen" %}
   <div class="hinweis ok">✅ Freigegeben am {{ kva.kunde_entschieden_am | ortszeit }}. Vielen Dank! Wir legen los.</div>
+  <p><a class="knopf haupt" href="/k/{{ token }}/kostenvoranschlag.pdf?herunterladen=1">📥 Kopie für Ihre Unterlagen speichern (PDF)</a></p>
+  {% if kopie_per_email %}<p class="klein">Eine Kopie haben wir Ihnen auch per E-Mail geschickt.</p>{% endif %}
 {% else %}
   <div class="hinweis warnung">Abgelehnt am {{ kva.kunde_entschieden_am | ortszeit }}. Wir melden uns bei Ihnen.</div>
 {% endif %}

@@ -88,6 +88,7 @@ class Fahrzeug(SQLModel, table=True):
     werkstatt_id: int = Field(foreign_key="werkstatt.id", index=True)
     kunde_id: int = Field(foreign_key="kunde.id")
     kennzeichen: str
+    land: str = "D"  # Nationalitaetszeichen des Kennzeichens (D, A, CH, NL ...)
     marke: str
     modell: str
     fin: Optional[str] = None  # Fahrgestellnummer, nicht immer bekannt
@@ -201,6 +202,13 @@ class Kostenvoranschlag(SQLModel, table=True):
     geloescht_am: Optional[datetime] = None
     geloescht_von_id: Optional[int] = None
 
+    # Wie und wann wurde der KVA an den Kunden geschickt? (whatsapp, email, qr, link)
+    gesendet_am: Optional[datetime] = None
+    gesendet_weg: Optional[str] = None
+    gesendet_von_id: Optional[int] = None
+    # Wann hat der Kunde den Link zum ersten Mal geoeffnet?
+    kunde_geoeffnet_am: Optional[datetime] = None
+
 
 class KVAPosition(SQLModel, table=True):
     """Eine Zeile im KVA, z. B. '1 Satz Bremsbelaege vorne' oder '1,5 Std Arbeitszeit'."""
@@ -273,6 +281,8 @@ class Nutzer(SQLModel, table=True):
     betreiber: bool = False
     # Aussehen der App fuer diesen Nutzer: "werkhalle" (hell) oder "carbon" (dunkel)
     aussehen: str = "werkhalle"
+    # Darf dieser Mitarbeiter Rechnungen erstellen? (Der Chef darf es immer.)
+    darf_rechnungen: bool = False
     erstellt_am: datetime = Field(default_factory=jetzt)
 
 
@@ -326,3 +336,18 @@ class Fehlerbericht(SQLModel, table=True):
     details: str = ""                 # z. B. der Traceback
     werkstatt_id: Optional[int] = None
     nutzer_id: Optional[int] = None
+
+
+class KVAProtokoll(SQLModel, table=True):
+    """Nachweis: Was ist mit dem KVA passiert? (gesendet, vom Kunden geoeffnet, freigegeben ...)
+
+    Bild dazu: das Fahrtenbuch des Kostenvoranschlags. Es wird nur hineingeschrieben,
+    nie etwas geaendert oder geloescht.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kva_id: int = Field(foreign_key="kostenvoranschlag.id", index=True)
+    zeit: datetime = Field(default_factory=jetzt)
+    was: str                      # z. B. "Per WhatsApp gesendet", "Vom Kunden freigegeben"
+    wer: Optional[str] = None     # Name des Mitarbeiters oder "Kunde"
+    details: Optional[str] = None  # z. B. Geraet/Browser des Kunden, Version des KVA

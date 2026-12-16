@@ -1,7 +1,16 @@
 {# Formularfelder fuer Fahrzeug und Kunde. Wird von "Neuer Auftrag" und "Daten bearbeiten" benutzt. #}
 <h3>Fahrzeug</h3>
 <div class="raster">
-  <label>Kennzeichen *<input name="kennzeichen" required value="{{ fahrzeug.kennzeichen if fahrzeug else '' }}"></label>
+  <label>Kennzeichen *
+    <span class="kennzeichen-feld">
+      <select name="land" aria-label="Land" title="Land">
+        {% for kurz, name in LAENDER.items() %}
+          <option value="{{ kurz }}" {% if (fahrzeug.land if fahrzeug else "D") == kurz %}selected{% endif %}>{{ kurz }}</option>
+        {% endfor %}
+      </select>
+      <input name="kennzeichen" required placeholder="z. B. VER-VQ 12" autocapitalize="characters" autocomplete="off"
+             value="{{ fahrzeug.kennzeichen if fahrzeug else '' }}" oninput="this.value = this.value.toUpperCase()">
+    </span></label>
   <label>Marke<input name="marke" value="{{ fahrzeug.marke if fahrzeug else '' }}"></label>
   <label>Modell<input name="modell" value="{{ fahrzeug.modell if fahrzeug else '' }}"></label>
   <label>Kilometerstand<input name="km_stand" inputmode="numeric" value="{{ fahrzeug.km_stand if fahrzeug and fahrzeug.km_stand is not none else '' }}"></label>

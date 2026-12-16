@@ -12,13 +12,15 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, select
 
-from app import fehlerprotokoll
+from app import fehlerprotokoll, protokoll
+from app.anmeldung import aktueller_nutzer
 from app.datenbank import hole_session
 from app.email_versand import email_aktiv, email_senden
 from app.kundenlink import basis_url, jetzt
 from app.kva import positionen_holen, summen_berechnen
 from app.modelle import (Auftrag, Auftragsstatus, Fahrzeug, Kostenvoranschlag,
-                         KundenEntscheidung, KVAStatus, Werkstatt)
+                         Kunde, KundenEntscheidung, KVAStatus, Werkstatt)
+from app.rechnung import kva_pdf_erzeugen
 from app.vorlagen import templates
 
 router = APIRouter(prefix="/k", include_in_schema=False)
@@ -59,7 +61,8 @@ def hole_kva_per_token(session: Session, token: str) -> Kostenvoranschlag:
 def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
                            entscheidung: KundenEntscheidung,
                            nachricht: Optional[str] = None,
-                           telefonisch: bool = False) -> None:
+                           telefonisch: bool = False, wer: Optional[str] = None,
+                           geraet: Optional[str] = None) -> None:
     """Speichert Ja/Nein des Kunden mit Zeitstempel und setzt den Auftragsstatus.
 
     Wird auch vom Meister benutzt, wenn der Kunde am Telefon zusagt.
@@ -83,6 +86,15 @@ def entscheidung_speichern(session: Session, kva: Kostenvoranschlag,
         auftrag.status = Auftragsstatus.FREIGEGEBEN
     else:
         auftrag.status = Auftragsstatus.ABGELEHNT
+    # Nachweis: wer, wann, auf welchem Weg, welche Version, welcher Betrag
+    wort = "freigegeben" if entscheidung == KundenEntscheidung.ANGENOMMEN else "abgelehnt"
+    summen = summen_berechnen(positionen_holen(session, kva.id), kva.mwst_prozent)
+    betrag = f"Version {kva.version}, {summen['brutto_cent'] / 100:.2f} € brutto".replace(".", ",")
+    if telefonisch:
+        protokoll.eintragen(session, kva, f"Kunde hat am Telefon {wort} (eingetragen)", wer, betrag)
+    else:
+        protokoll.eintragen(session, kva, f"Vom Kunden {wort} (über den Link)", "Kunde",
+                            f"{betrag}. Gerät: {geraet or 'unbekannt'}")
     session.add(kva)
     session.add(auftrag)
     session.commit()
@@ -114,9 +126,48 @@ def werkstatt_benachrichtigen(request: Request, session: Session,
                                werkstatt_id=kva.werkstatt_id)
 
 
+def ist_werkstatt_selbst(request: Request, session: Session, kva: Kostenvoranschlag) -> bool:
+    """Schaut gerade jemand aus der Werkstatt ("So sieht es der Kunde")? Das zaehlt nicht
+    als "vom Kunden geoeffnet"."""
+    try:
+        return aktueller_nutzer(request, session).werkstatt_id == kva.werkstatt_id
+    except Exception:
+        return False
+
+
+def kopie_an_kunden(session: Session, kva: Kostenvoranschlag) -> None:
+    """Nach der Freigabe: Kopie des KVA als PDF an den Kunden (nur mit E-Mail-Adresse
+    und eingerichtetem E-Mail-Versand). Klappt es nicht, steht es im Fehlerprotokoll."""
+    auftrag = session.get(Auftrag, kva.auftrag_id)
+    fahrzeug = session.get(Fahrzeug, auftrag.fahrzeug_id)
+    kunde = session.get(Kunde, fahrzeug.kunde_id)
+    if not email_aktiv() or not kunde.email:
+        return
+    werkstatt = session.get(Werkstatt, kva.werkstatt_id)
+    text = (f"Guten Tag {kunde.name},\n\nvielen Dank für Ihre Freigabe des Kostenvoranschlags "
+            f"für {fahrzeug.kennzeichen}. Im Anhang finden Sie eine Kopie für Ihre Unterlagen.\n\n"
+            f"Viele Grüße\n{werkstatt.name}")
+    try:
+        email_senden(kunde.email, f"Ihre Freigabe: Kostenvoranschlag {fahrzeug.kennzeichen}", text,
+                     werkstatt.name, werkstatt.email,
+                     anhaenge=[(f"Kostenvoranschlag_KV-{kva.id:05d}.pdf", kva_pdf_erzeugen(session, kva))])
+    except Exception as fehler:
+        fehlerprotokoll.melden(session, "Kopie an Kunden", repr(fehler), werkstatt_id=kva.werkstatt_id)
+        return
+    protokoll.eintragen(session, kva, "Kopie als PDF per E-Mail an den Kunden", None, f"an {kunde.email}")
+    session.commit()
+
+
 @router.get("/{token}")
 def kundenseite(token: str, request: Request, session: Session = Depends(hole_session)):
     kva = hole_kva_per_token(session, token)
+    if kva.kunde_geoeffnet_am is None and not ist_werkstatt_selbst(request, session, kva):
+        kva.kunde_geoeffnet_am = jetzt()
+        session.add(kva)
+        protokoll.eintragen(session, kva, "Vom Kunden zum ersten Mal geöffnet", "Kunde",
+                            "Gerät: " + protokoll.geraet(request))
+        session.commit()
+        session.refresh(kva)
     auftrag = session.get(Auftrag, kva.auftrag_id)
     positionen = positionen_holen(session, kva.id)
     antwort = templates.TemplateResponse(request, "kunde.html", {
@@ -128,6 +179,7 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
         "token": kva.kunden_token,
         "ersetzt": kva.ersetzt_durch_id is not None,
         "storniert": auftrag.status == Auftragsstatus.STORNIERT,
+        "kopie_per_email": any(e.was.startswith("Kopie als PDF") for e in protokoll.verlauf(session, kva.id)),
     })
     # Der Link soll nicht ueber "Referer" an andere Seiten weitergegeben werden
     antwort.headers["Referrer-Policy"] = "no-referrer"
@@ -137,8 +189,10 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
 @router.post("/{token}/annehmen")
 def kunde_nimmt_an(token: str, request: Request, session: Session = Depends(hole_session)):
     kva = hole_kva_per_token(session, token)
-    entscheidung_speichern(session, kva, KundenEntscheidung.ANGENOMMEN)
+    entscheidung_speichern(session, kva, KundenEntscheidung.ANGENOMMEN,
+                           geraet=protokoll.geraet(request))
     werkstatt_benachrichtigen(request, session, kva)
+    kopie_an_kunden(session, kva)
     return RedirectResponse(f"/k/{kva.kunden_token}", status_code=303)
 
 
@@ -146,13 +200,14 @@ def kunde_nimmt_an(token: str, request: Request, session: Session = Depends(hole
 def kunde_lehnt_ab(token: str, request: Request, nachricht: str = Form(""),
                    session: Session = Depends(hole_session)):
     kva = hole_kva_per_token(session, token)
-    entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht)
+    entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht,
+                           geraet=protokoll.geraet(request))
     werkstatt_benachrichtigen(request, session, kva)
     return RedirectResponse(f"/k/{kva.kunden_token}", status_code=303)
 
 
 @router.get("/{token}/kostenvoranschlag.pdf")
-def kunde_pdf(token: str, session: Session = Depends(hole_session)):
+def kunde_pdf(token: str, herunterladen: bool = False, session: Session = Depends(hole_session)):
     """Der Kunde kann seinen KVA als PDF speichern oder ausdrucken."""
     from app.routen_oberflaeche import kva_pdf_antwort  # hier, damit es keinen Import-Kreis gibt
-    return kva_pdf_antwort(session, hole_kva_per_token(session, token), herunterladen=False)
+    return kva_pdf_antwort(session, hole_kva_per_token(session, token), herunterladen=herunterladen)

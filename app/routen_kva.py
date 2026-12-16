@@ -6,7 +6,9 @@ Bild dazu: Jeder Endpunkt ist ein Schalter am Tresen. Die Meister-Oberflaeche
 unter http://127.0.0.1:8000/docs ausprobieren.
 """
 
+import re
 from datetime import timedelta, timezone
+from difflib import SequenceMatcher
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -36,11 +38,13 @@ class BefundEingabe(SQLModel):
 
 class PositionNeu(SQLModel):
     art: Positionsart = Positionsart.TEIL
-    bezeichnung: str
+    bezeichnung: str = ""  # leer erlaubt: der Meister tippt sie gleich ein
     menge: float = 1
     einheit: str = "Stück"
-    einzelpreis_cent: int
+    einzelpreis_cent: int = 0
     artikelnummer: Optional[str] = None
+    # Aus der Preisliste gewaehlt? Dann kommen Bezeichnung, Preis usw. von dort
+    preisposition_id: Optional[int] = None
 
 
 class PositionAenderung(SQLModel):
@@ -50,6 +54,8 @@ class PositionAenderung(SQLModel):
     einheit: Optional[str] = None
     einzelpreis_cent: Optional[int] = None
     artikelnummer: Optional[str] = None
+    # "Aus Preisliste waehlen": Bezeichnung, Preis, Einheit, Art.-Nr. von dort uebernehmen
+    preisposition_id: Optional[int] = None
 
 
 # --- Hilfsfunktionen --------------------------------------------------------
@@ -96,6 +102,24 @@ def stand_hochzaehlen(session: Session, kva: Kostenvoranschlag, erwartet: Option
         wer = anzeigename(session.get(Nutzer, kva.geaendert_von_id)) if kva.geaendert_von_id else ""
         raise HTTPException(409, f"{wer or 'Jemand'} hat diesen KVA inzwischen geändert. "
                                  "Bitte Seite neu laden, dann siehst du den neuen Stand.")
+
+
+def preis_der_werkstatt(session: Session, preis_id: int, werkstatt_id: int) -> Preisposition:
+    preis = session.get(Preisposition, preis_id)
+    if preis is None or preis.werkstatt_id != werkstatt_id or not preis.aktiv:
+        raise HTTPException(404, "Diesen Eintrag gibt es in der Preisliste nicht (mehr).")
+    return preis
+
+
+def preis_uebernehmen(position: KVAPosition, preis: Preisposition) -> None:
+    """Zeile bekommt Bezeichnung, Preis usw. aus der Preisliste. Die Menge bleibt."""
+    position.bezeichnung = preis.bezeichnung
+    position.art = preis.art
+    position.einheit = preis.einheit
+    position.einzelpreis_cent = preis.preis_cent
+    position.artikelnummer = preis.artikelnummer
+    position.preisposition_id = preis.id
+    position.preis_fehlt = False
 
 
 def nur_im_entwurf(kva: Kostenvoranschlag) -> None:
@@ -235,8 +259,14 @@ def position_hinzufuegen(kva_id: int, neu: PositionNeu, stand: Optional[int] = N
                          nutzer: Nutzer = Depends(aktueller_nutzer)):
     kva = hole_kva_oder_404(session, kva_id, werkstatt)
     nur_im_entwurf(kva)
+    preis = preis_der_werkstatt(session, neu.preisposition_id, kva.werkstatt_id) \
+        if neu.preisposition_id else None
     stand_hochzaehlen(session, kva, stand, nutzer)
-    session.add(KVAPosition(werkstatt_id=kva.werkstatt_id, kva_id=kva.id, **neu.model_dump()))
+    position = KVAPosition(werkstatt_id=kva.werkstatt_id, kva_id=kva.id,
+                           **neu.model_dump(exclude={"preisposition_id"}))
+    if preis:
+        preis_uebernehmen(position, preis)
+    session.add(position)
     session.commit()
     return kva_anzeigen(session, kva)
 
@@ -252,13 +282,17 @@ def position_aendern(kva_id: int, position_id: int, aenderung: PositionAenderung
     position = session.get(KVAPosition, position_id)
     if position is None or position.kva_id != kva.id:
         raise HTTPException(404, "Position nicht gefunden")
+    preis = preis_der_werkstatt(session, aenderung.preisposition_id, kva.werkstatt_id) \
+        if aenderung.preisposition_id else None
     stand_hochzaehlen(session, kva, stand, nutzer)
     position = session.get(KVAPosition, position_id)
     # exclude_unset: nur die Felder, die wirklich mitgeschickt wurden
-    for feld, wert in aenderung.model_dump(exclude_unset=True).items():
+    for feld, wert in aenderung.model_dump(exclude_unset=True, exclude={"preisposition_id"}).items():
         setattr(position, feld, wert)
     if aenderung.einzelpreis_cent:  # Preis eingetragen -> fehlt nicht mehr
         position.preis_fehlt = False
+    if preis:
+        preis_uebernehmen(position, preis)
     session.add(position)
     session.commit()
     return kva_anzeigen(session, kva)
@@ -281,20 +315,16 @@ def position_loeschen(kva_id: int, position_id: int, stand: Optional[int] = None
     return kva_anzeigen(session, kva)
 
 
-@router.post("/kva/{kva_id}/freigeben")
-def kva_freigeben(kva_id: int, stand: Optional[int] = None,
-                  session: Session = Depends(hole_session),
-                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
-                  nutzer: Nutzer = Depends(aktueller_nutzer)):
-    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr.
-
-    Gleichzeitig bekommt der KVA seinen geheimen Kundenlink (Baustein 4).
-    """
-    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+def freigeben_vorbereiten(session: Session, kva: Kostenvoranschlag, stand: Optional[int],
+                          nutzer: Nutzer) -> None:
+    """Prueft alles und setzt Entwurf -> freigegeben (mit Kundenlink). OHNE commit:
+    So kann "per E-Mail senden" alles wieder zuruecknehmen, wenn die E-Mail nicht rausgeht."""
     nur_im_entwurf(kva)
     positionen = positionen_holen(session, kva.id)
     if not positionen:
         raise HTTPException(409, "Der Kostenvoranschlag hat noch keine Zeilen.")
+    if any(not (p.bezeichnung or "").strip() for p in positionen):
+        raise HTTPException(409, "Bei einer Zeile fehlt noch die Bezeichnung.")
     ohne_preis = [p.bezeichnung for p in positionen if p.preis_fehlt]
     if ohne_preis:
         raise HTTPException(409, "Bitte erst den Preis eintragen bei: " + ", ".join(ohne_preis))
@@ -307,9 +337,101 @@ def kva_freigeben(kva_id: int, stand: Optional[int] = None,
     auftrag.status = Auftragsstatus.GESENDET
     session.add(auftrag)
     session.add(kva)
+
+
+@router.post("/kva/{kva_id}/freigeben")
+def kva_freigeben(kva_id: int, stand: Optional[int] = None,
+                  session: Session = Depends(hole_session),
+                  werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                  nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Meister ist fertig: Entwurf -> freigegeben. Danach keine Aenderungen mehr.
+
+    Gleichzeitig bekommt der KVA seinen geheimen Kundenlink (Baustein 4).
+    """
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    freigeben_vorbereiten(session, kva, stand, nutzer)
     session.commit()
     session.refresh(kva)
     return kva_anzeigen(session, kva)
+
+
+# --- Preisliste: suchen und fehlende Preise nachtragen ------------------------------
+
+def vergleichstext(text: Optional[str]) -> str:
+    """'Rücklicht-Birne  (links)' -> 'rücklichtbirnelinks' (zum Vergleichen)"""
+    return re.sub(r"[^0-9a-zäöüß]", "", (text or "").lower())
+
+
+@router.get("/preisliste/suche")
+def preisliste_suche(q: str = "", session: Session = Depends(hole_session),
+                     werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+    """Fuer "Aus Preisliste waehlen": passende Eintraege (Name oder Artikelnummer)."""
+    woerter = [vergleichstext(w) for w in q.split() if vergleichstext(w)]
+    treffer = []
+    for p in session.exec(select(Preisposition).where(
+            Preisposition.werkstatt_id == werkstatt.id, Preisposition.aktiv == True)  # noqa: E712
+            .order_by(Preisposition.bezeichnung)).all():
+        text = vergleichstext(p.bezeichnung) + " " + vergleichstext(p.artikelnummer)
+        if all(w in text for w in woerter):
+            treffer.append({"id": p.id, "bezeichnung": p.bezeichnung, "preis_cent": p.preis_cent,
+                            "einheit": p.einheit, "artikelnummer": p.artikelnummer,
+                            "art": p.art.value})
+        if len(treffer) >= 30:
+            break
+    return {"treffer": treffer}
+
+
+def passender_preis(position: KVAPosition, preise: list[Preisposition]) -> Optional[Preisposition]:
+    """Sucht fuer eine "Preis fehlt"-Zeile den Eintrag in der Preisliste.
+
+    1) gleiche Artikelnummer  2) gleicher Name  3) sehr aehnlicher Name, aber nur,
+    wenn es genau EINEN guten Treffer gibt (sonst lieber nichts als etwas Falsches).
+    """
+    artnr = vergleichstext(position.artikelnummer)
+    if artnr:
+        for p in preise:
+            if vergleichstext(p.artikelnummer) == artnr:
+                return p
+    name = vergleichstext(position.bezeichnung)
+    if not name:
+        return None
+    for p in preise:
+        if vergleichstext(p.bezeichnung) == name:
+            return p
+    gute = []
+    for p in preise:
+        anderer = vergleichstext(p.bezeichnung)
+        if not anderer:
+            continue
+        aehnlich = SequenceMatcher(None, name, anderer).ratio()
+        enthalten = min(len(name), len(anderer)) >= 5 and (name in anderer or anderer in name)
+        if aehnlich >= 0.8 or enthalten:
+            gute.append(p)
+    return gute[0] if len(gute) == 1 else None
+
+
+@router.post("/kva/{kva_id}/preise-zuordnen")
+def preise_zuordnen(kva_id: int, stand: Optional[int] = None,
+                    session: Session = Depends(hole_session),
+                    werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                    nutzer: Nutzer = Depends(aktueller_nutzer)):
+    """Die Preisliste wurde ergaenzt: fehlende Preise jetzt automatisch eintragen."""
+    kva = hole_kva_oder_404(session, kva_id, werkstatt)
+    nur_im_entwurf(kva)
+    preise = session.exec(select(Preisposition).where(
+        Preisposition.werkstatt_id == werkstatt.id, Preisposition.aktiv == True)).all()  # noqa: E712
+    fehlend = [p for p in positionen_holen(session, kva.id) if p.preis_fehlt]
+    gefunden = [(p, passender_preis(p, preise)) for p in fehlend]
+    gefunden = [(p, preis) for p, preis in gefunden if preis is not None]
+    if gefunden:
+        stand_hochzaehlen(session, kva, stand, nutzer)
+        for position, preis in gefunden:
+            position = session.get(KVAPosition, position.id)
+            preis_uebernehmen(position, preis)
+            session.add(position)
+        session.commit()
+    return {**kva_anzeigen(session, kva), "zugeordnet": len(gefunden),
+            "noch_offen": len(fehlend) - len(gefunden)}
 
 
 @router.post("/kva/{kva_id}/ueberarbeiten")

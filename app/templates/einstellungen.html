@@ -80,4 +80,20 @@
   {% if darf_aendern %}<button type="submit" class="gross">Speichern</button>{% endif %}
   </fieldset>
 </form>
+
+<h2 id="team">Team und Rechte</h2>
+<p class="klein">Der Chef darf alles. Mitarbeiter können Aufträge und Kostenvoranschläge bearbeiten.
+  Rechnungen erstellen dürfen sie nur, wenn du es hier einschaltest (z. B. für die Bürokraft).</p>
+{% for n in team %}
+  <form method="post" action="/meister/team/{{ n.id }}/rechte" class="karte zeile">
+    <span style="flex:1"><b>{{ n.name or n.email }}</b> <span class="klein">· {{ "Chef" if n.rolle == "chef" else "Mitarbeiter" }} · {{ n.email }}</span></span>
+    {% if n.rolle == "chef" %}
+      <span class="klein">darf alles</span>
+    {% else %}
+      <label class="schalter"><input type="checkbox" name="darf_rechnungen" value="true" {% if n.darf_rechnungen %}checked{% endif %}
+             {% if not darf_aendern %}disabled{% else %}onchange="this.form.submit()"{% endif %}> darf Rechnungen erstellen</label>
+      <noscript><button type="submit">Speichern</button></noscript>
+    {% endif %}
+  </form>
+{% endfor %}
 {% endblock %}

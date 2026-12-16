@@ -16,10 +16,10 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session, select
 
-from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer
+from app.anmeldung import aktuelle_werkstatt, aktueller_nutzer, darf_rechnungen
 from app.datenbank import hole_session
 from app.kva import positionen_holen
-from app.modelle import Auftrag, Fahrzeug, Kostenvoranschlag, Rechnung, Werkstatt
+from app.modelle import Auftrag, Fahrzeug, Kostenvoranschlag, Nutzer, Rechnung, Werkstatt
 from app.rechnung import RechnungFehler, rechnung_erstellen
 from app.vorlagen import templates
 
@@ -30,7 +30,10 @@ router = APIRouter(prefix="/meister", include_in_schema=False,
 @router.post("/kva/{kva_id}/rechnung")
 def rechnung_erstellen_formular(kva_id: int, leistungsdatum: date = Form(...),
                                 session: Session = Depends(hole_session),
-                                werkstatt: Werkstatt = Depends(aktuelle_werkstatt)):
+                                werkstatt: Werkstatt = Depends(aktuelle_werkstatt),
+                                nutzer: Nutzer = Depends(aktueller_nutzer)):
+    if not darf_rechnungen(nutzer):
+        raise HTTPException(403, "Rechnungen erstellt bei euch der Chef (oder wer dafür freigeschaltet ist).")
     kva = session.get(Kostenvoranschlag, kva_id)
     if kva is None or kva.werkstatt_id != werkstatt.id:
         raise HTTPException(404, "KVA nicht gefunden")

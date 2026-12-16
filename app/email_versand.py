@@ -18,6 +18,7 @@ Oberflaeche zeigt nur den Link zum Kopieren / WhatsApp.
 
 import os
 import smtplib
+from typing import Optional
 from email.message import EmailMessage
 from email.utils import formataddr
 
@@ -27,8 +28,11 @@ def email_aktiv() -> bool:
 
 
 def email_senden(an: str, betreff: str, text: str, werkstatt_name: str,
-                 werkstatt_email: str) -> None:
-    """Schickt eine einfache Text-E-Mail. Wirft einen Fehler, wenn es nicht klappt."""
+                 werkstatt_email: str, anhaenge: Optional[list[tuple[str, bytes]]] = None) -> None:
+    """Schickt eine einfache Text-E-Mail. Wirft einen Fehler, wenn es nicht klappt.
+
+    anhaenge: PDF-Dateien als Liste von (Dateiname, Inhalt), z. B. die KVA-Kopie.
+    """
     host = os.getenv("SMTP_HOST")
     if not host:
         raise RuntimeError("E-Mail ist nicht eingerichtet (SMTP_HOST fehlt)")
@@ -41,6 +45,8 @@ def email_senden(an: str, betreff: str, text: str, werkstatt_name: str,
     nachricht["Reply-To"] = werkstatt_email
     nachricht["Subject"] = betreff
     nachricht.set_content(text)
+    for name, inhalt in anhaenge or []:
+        nachricht.add_attachment(inhalt, maintype="application", subtype="pdf", filename=name)
 
     if os.getenv("SMTP_SSL") == "1":
         verbindung = smtplib.SMTP_SSL(host, port, timeout=30)
