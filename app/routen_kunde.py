@@ -5,6 +5,7 @@ Oeffentlich, ohne Login. Der lange, zufaellige Token im Link ist der Schluessel.
 Der Kunde sieht seinen KVA und klickt "Freigeben" oder "Ablehnen".
 """
 
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -32,6 +33,9 @@ def hole_kva_per_token(session: Session, token: str) -> Kostenvoranschlag:
     Hat ein Messenger den Link am Ende abgeschnitten (z. B. ein "_" oder "-" am Schluss
     weggelassen), finden wir den KVA trotzdem, wenn genau EINER mit diesem Anfang passt.
     """
+    # Leerzeichen, Zeilenumbrueche, Punkte usw. weg, die beim Kopieren/Weiterleiten
+    # mit in den Link rutschen (z. B. "/k/ R3KIC..." oder "/k/R3KIC...).").
+    token = re.sub(r"[^A-Za-z0-9_-]", "", token)
     kva = session.exec(
         select(Kostenvoranschlag).where(Kostenvoranschlag.kunden_token == token)
     ).first()
@@ -121,7 +125,7 @@ def kundenseite(token: str, request: Request, session: Session = Depends(hole_se
         "werkstatt": session.get(Werkstatt, kva.werkstatt_id),
         "positionen": positionen,
         "summen": summen_berechnen(positionen, kva.mwst_prozent),
-        "token": token,
+        "token": kva.kunden_token,
         "ersetzt": kva.ersetzt_durch_id is not None,
         "storniert": auftrag.status == Auftragsstatus.STORNIERT,
     })
@@ -135,7 +139,7 @@ def kunde_nimmt_an(token: str, request: Request, session: Session = Depends(hole
     kva = hole_kva_per_token(session, token)
     entscheidung_speichern(session, kva, KundenEntscheidung.ANGENOMMEN)
     werkstatt_benachrichtigen(request, session, kva)
-    return RedirectResponse(f"/k/{token}", status_code=303)
+    return RedirectResponse(f"/k/{kva.kunden_token}", status_code=303)
 
 
 @router.post("/{token}/ablehnen")
@@ -144,7 +148,7 @@ def kunde_lehnt_ab(token: str, request: Request, nachricht: str = Form(""),
     kva = hole_kva_per_token(session, token)
     entscheidung_speichern(session, kva, KundenEntscheidung.ABGELEHNT, nachricht)
     werkstatt_benachrichtigen(request, session, kva)
-    return RedirectResponse(f"/k/{token}", status_code=303)
+    return RedirectResponse(f"/k/{kva.kunden_token}", status_code=303)
 
 
 @router.get("/{token}/kostenvoranschlag.pdf")

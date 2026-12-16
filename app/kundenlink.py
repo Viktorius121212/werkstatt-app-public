@@ -35,8 +35,8 @@ def basis_url(request) -> str:
     Auf dem Server steht das in der Umgebungsvariable BASIS_URL.
     Lokal nehmen wir einfach die Adresse, unter der die Seite gerade laeuft.
     """
-    url = os.getenv("BASIS_URL") or str(request.base_url)
-    return url.rstrip("/")
+    url = (os.getenv("BASIS_URL") or "").strip().strip('"').strip("'") or str(request.base_url)
+    return url.strip().rstrip("/")
 
 
 def kundenlink(request, token: str) -> str:

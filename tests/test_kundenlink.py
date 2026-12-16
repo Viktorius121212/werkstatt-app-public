@@ -167,3 +167,19 @@ def test_nicht_gefundener_link_steht_im_fehlerprotokoll(client, session, anonym)
     assert seite.status_code == 404 and "gibt es nicht" in seite.text
     eintrag = session.exec(select(Fehlerbericht)).one()
     assert eintrag.ort == "Kundenlink geöffnet" and "11 Zeichen lang" in eintrag.meldung
+
+
+def test_leerzeichen_im_link_wird_ignoriert(client, session, anonym):
+    """Viktors Fall: "/k/ R3KIC..." - beim Weiterleiten rutscht ein Leerzeichen in den Link."""
+    kva = freigegebener_kva(client, session)
+    seite = anonym.get(f"/k/%20{kva.kunden_token}")
+    assert seite.status_code == 200 and "Kostenvoranschlag" in seite.text
+    assert f'action="/k/{kva.kunden_token}/annehmen"' in seite.text  # Knoepfe mit sauberem Link
+    antwort = anonym.post(f"/k/%20{kva.kunden_token}/annehmen", follow_redirects=False)
+    assert antwort.headers["location"] == f"/k/{kva.kunden_token}"
+
+
+def test_basis_url_mit_leerzeichen(monkeypatch):
+    from app.kundenlink import kundenlink
+    monkeypatch.setenv("BASIS_URL", ' "http://192.168.178.61:8000/" ')
+    assert kundenlink(None, "abc") == "http://192.168.178.61:8000/k/abc"
