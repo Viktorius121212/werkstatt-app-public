@@ -222,3 +222,45 @@ def test_pruef_befehl_laeuft(capsys):
     tesseract_pruefen.main()
     ausgabe = capsys.readouterr().out
     assert "Gesucht an diesen Stellen" in ausgabe
+
+
+# --- Fotos: PNG, JPG, iPhone-HEIC, Datei ohne Endung ------------------------------------------
+
+def foto(format_name: str) -> bytes:
+    """Bildschirmfoto eines KVA (kleiner als ein Handyfoto) im gewuenschten Format."""
+    bild = next(pi.pdf_als_bilder(pdf_mit_zeilen(OSWALD_ZEILEN[:1]))).convert("RGB")
+    bild = bild.resize((bild.width // 3, bild.height // 3))  # ~830 Pixel breit wie ein Screenshot
+    if format_name == "HEIF":
+        from pillow_heif import register_heif_opener
+        register_heif_opener()
+    puffer = io.BytesIO()
+    bild.save(puffer, format=format_name)
+    return puffer.getvalue()
+
+
+def test_fotos_werden_als_bild_erkannt():
+    for name, daten in [("a.PNG", foto("PNG")), ("a.jpg", foto("JPEG")), ("IMG_1.HEIC", foto("HEIF")),
+                        ("ohne_endung", foto("PNG"))]:
+        assert pi.ist_bild(name.lower(), daten), name
+        bild = pi.bild_oeffnen(daten)
+        assert bild.width >= 1600  # kleine Bilder werden fuer die Texterkennung vergroessert
+
+
+def test_foto_import_png_und_heic():
+    for name, daten in [("kva.png", foto("PNG")), ("IMG_0001.heic", foto("HEIF"))]:
+        if pi.tesseract_pfad() is None:  # Laptop ohne Tesseract: freundliche Meldung statt Absturz
+            try:
+                pi.datei_lesen(name, daten)
+            except pi.ImportFehler as fehler:
+                assert "Tesseract" in str(fehler)
+            continue
+        ergebnis = pi.datei_lesen(name, daten)
+        assert ergebnis.quelle == "Texterkennung (Foto)"
+        assert ergebnis.zeilen[0].artikelnummer == "31299415", name
+        assert ergebnis.zeilen[0].preis_cent == 42824, name
+
+
+def test_foto_ueber_die_seite(client):
+    seite = client.post("/meister/preisliste/import", files={"datei": ("kva.png", foto("PNG"), "image/png")})
+    assert seite.status_code == 200
+    assert ("Gehäuse rechts" in seite.text) or ("Tesseract" in seite.text)

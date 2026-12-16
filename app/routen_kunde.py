@@ -23,12 +23,31 @@ from app.vorlagen import templates
 router = APIRouter(prefix="/k", include_in_schema=False)
 
 
+MIN_TEIL_LAENGE = 24  # so viele Zeichen muessen mindestens stimmen (praktisch nicht zu erraten)
+
+
 def hole_kva_per_token(session: Session, token: str) -> Kostenvoranschlag:
-    """Sucht den KVA zum Token. Falscher Token -> 404 (wir verraten nichts)."""
+    """Sucht den KVA zum Token. Falscher Token -> 404 (wir verraten nichts).
+
+    Hat ein Messenger den Link am Ende abgeschnitten (z. B. ein "_" oder "-" am Schluss
+    weggelassen), finden wir den KVA trotzdem, wenn genau EINER mit diesem Anfang passt.
+    """
     kva = session.exec(
         select(Kostenvoranschlag).where(Kostenvoranschlag.kunden_token == token)
     ).first()
+    if kva is None and len(token) >= MIN_TEIL_LAENGE:
+        passend = session.exec(select(Kostenvoranschlag).where(
+            Kostenvoranschlag.kunden_token.startswith(token, autoescape=True))).all()
+        if len(passend) == 1:
+            kva = passend[0]
     if kva is None or kva.status != KVAStatus.FREIGEGEBEN:
+        # Fuer die Fehlersuche (Betreiber-Seite "Fehlerprotokoll"): warum nicht gefunden?
+        grund = ("KVA ist noch Entwurf" if kva is not None else
+                 f"kein KVA mit diesem Link (Link-Teil {len(token)} Zeichen lang, erwartet 32; "
+                 f"KVAs mit Link in dieser Datenbank: "
+                 f"{len(session.exec(select(Kostenvoranschlag.id).where(Kostenvoranschlag.kunden_token != None)).all())})")  # noqa: E711
+        fehlerprotokoll.melden(session, "Kundenlink geöffnet", f"Nicht gefunden: {grund}",
+                               f"Anfang des Links: /k/{token[:6]}…")
         raise HTTPException(404, "Diesen Kostenvoranschlag gibt es nicht (mehr).")
     return kva
 

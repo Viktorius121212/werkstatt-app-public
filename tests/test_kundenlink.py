@@ -139,3 +139,31 @@ def test_email_mit_werkstattname_und_reply_to(client, session, monkeypatch):
     assert mail["From"] == "Testwerkstatt <kva@zorion.tech>"
     assert mail["Reply-To"] == "t@example.com"
     assert f"/k/{kva.kunden_token}" in mail.get_content()
+
+
+# --- Link kommt beim Kunden kaputt an (z. B. WhatsApp schneidet das Ende ab) -------------------
+
+def test_token_nur_buchstaben_und_ziffern():
+    from app.kundenlink import token_erzeugen
+    for _ in range(200):
+        token = token_erzeugen()
+        assert len(token) == 32 and token.isalnum()
+
+
+def test_abgeschnittener_link_findet_den_kva_trotzdem(client, session, anonym):
+    kva = freigegebener_kva(client, session)
+    kva.kunden_token = "abcDEF1234567890abcDEF1234567890_"  # alter Link mit "_" am Ende
+    session.add(kva)
+    session.commit()
+    seite = anonym.get("/k/abcDEF1234567890abcDEF1234567890")  # Messenger hat "_" weggelassen
+    assert seite.status_code == 200 and "Kostenvoranschlag" in seite.text
+    assert anonym.get("/k/abcDEF12").status_code == 404  # zu kurz: wird nicht geraten
+
+
+def test_nicht_gefundener_link_steht_im_fehlerprotokoll(client, session, anonym):
+    from sqlmodel import select
+    from app.modelle import Fehlerbericht
+    seite = anonym.get("/k/gibtesnicht")
+    assert seite.status_code == 404 and "gibt es nicht" in seite.text
+    eintrag = session.exec(select(Fehlerbericht)).one()
+    assert eintrag.ort == "Kundenlink geöffnet" and "11 Zeichen lang" in eintrag.meldung

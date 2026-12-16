@@ -17,9 +17,16 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 
+ZEICHEN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
 def token_erzeugen() -> str:
-    """32 zufaellige Zeichen (Buchstaben, Ziffern, - und _), z. B. 'q3Xk...'."""
-    return secrets.token_urlsafe(24)
+    """32 zufaellige Zeichen, nur Buchstaben und Ziffern, z. B. 'q3XkP9...'.
+
+    Bewusst ohne - und _: WhatsApp & Co. erkennen Links sonst manchmal nicht bis
+    zum Ende, und der Kunde landet bei "gibt es nicht".
+    """
+    return "".join(secrets.choice(ZEICHEN) for _ in range(32))
 
 
 def basis_url(request) -> str:

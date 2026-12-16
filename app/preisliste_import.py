@@ -433,13 +433,36 @@ def pdf_als_bilder(daten: bytes, max_seiten: int = 10):
         dokument.close()
 
 
+BILD_ENDUNGEN = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp", ".heic", ".heif", ".gif")
+
+
+def ist_bild(name: str, daten: bytes) -> bool:
+    """Am Namen ODER am Inhalt erkennen (Handys schicken manchmal Dateien ohne Endung)."""
+    if name.endswith(BILD_ENDUNGEN):
+        return True
+    return (daten[:8] == b"\x89PNG\r\n\x1a\n" or daten[:3] == b"\xff\xd8\xff"        # PNG, JPG
+            or daten[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftyphevc")  # iPhone HEIC
+            or (daten[:4] == b"RIFF" and daten[8:12] == b"WEBP"))
+
+
 def bild_oeffnen(daten: bytes):
     from PIL import Image, ImageOps
     try:
+        from pillow_heif import register_heif_opener  # iPhone-Fotos (.heic)
+        register_heif_opener()
+    except ImportError:
+        pass
+    try:
         bild = Image.open(io.BytesIO(daten))
-        return ImageOps.exif_transpose(bild).convert("L")  # Handyfotos richtig drehen, grau
+        bild = ImageOps.exif_transpose(bild).convert("L")  # Handyfotos richtig drehen, grau
     except Exception:
-        raise ImportFehler("Das Bild konnte nicht geöffnet werden.")
+        raise ImportFehler("Das Bild konnte nicht geöffnet werden. Am besten als JPG oder PNG speichern "
+                           "(iPhone: Einstellungen → Kamera → Formate → „Maximale Kompatibilität“).")
+    # Kleine Bilder (z. B. Bildschirmfotos) vergroessern: Tesseract liest dann deutlich besser
+    if bild.width < 1600:
+        faktor = 1600 / bild.width
+        bild = bild.resize((1600, round(bild.height * faktor)), Image.LANCZOS)
+    return bild
 
 
 # --- Alles zusammen ---------------------------------------------------------------------
@@ -450,7 +473,7 @@ def datei_lesen(dateiname: str, daten: bytes) -> Ergebnis:
     if len(daten) > MAX_BYTES:
         raise ImportFehler("Die Datei ist zu groß (höchstens 15 MB).")
     name = (dateiname or "").lower()
-    if name.endswith(".xlsx") or name.endswith(".xlsm") or daten[:2] == b"PK":
+    if name.endswith((".xlsx", ".xlsm")) or (daten[:2] == b"PK" and not ist_bild(name, daten)):
         ergebnis = Ergebnis(lies_excel(daten), "Excel")
     elif name.endswith(".xls"):
         raise ImportFehler("Alte .xls-Dateien gehen leider nicht. Bitte in Excel öffnen und als .xlsx speichern.")
@@ -464,13 +487,13 @@ def datei_lesen(dateiname: str, daten: bytes) -> Ergebnis:
             ergebnis = Ergebnis(aus_text(texterkennung(pdf_als_bilder(daten))), "Texterkennung (Scan)",
                                 "Die Zeilen wurden per Texterkennung gelesen. Bitte besonders die Preise "
                                 "und Artikelnummern prüfen.")
-    elif name.endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp")):
+    elif ist_bild(name, daten):
         ergebnis = Ergebnis(aus_text(texterkennung([bild_oeffnen(daten)])), "Texterkennung (Foto)",
                             "Die Zeilen wurden per Texterkennung gelesen. Bitte besonders die Preise "
                             "und Artikelnummern prüfen.")
     else:
         raise ImportFehler("Dieses Dateiformat kenne ich nicht. Es gehen: Excel (.xlsx), CSV, PDF, "
-                           "Scans und Fotos (.jpg, .png).")
+                           "Scans und Fotos (.jpg, .png, .heic).")
     if not ergebnis.zeilen:
         raise ImportFehler("In der Datei wurden keine Positionen mit Preis gefunden. "
                            "Bei Kostenvoranschlägen und Rechnungen sollten die Zeilen so aussehen: "
