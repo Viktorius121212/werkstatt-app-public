@@ -114,7 +114,7 @@ Das Repository ist privat, darum braucht der Server einen **Lese-Zugang**:
 
 Auf dem Server:
 ```
-git clone https://github.com/Viktorius121212/werkstatt-app.git
+git clone https://github.com/Viktorius121212/werkstatt-app-public.git
 ```
 - Username: `Viktorius121212`
 - Password: den Token einfügen (in PowerShell mit **Rechtsklick**). Es wird nichts angezeigt, das ist normal. Enter.

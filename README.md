@@ -42,7 +42,7 @@ Vorfuehren auf dem Laptop (auch Handy im WLAN): siehe [docs/DEMO-ANLEITUNG.md](d
 ## Starten unter Windows mit PyCharm
 
 1. **Projekt holen:** PyCharm → *File → New → Project from Version Control* →
-   URL `https://github.com/Viktorius121212/werkstatt-app` → *Clone*.
+   URL `https://github.com/Viktorius121212/werkstatt-app-public` → *Clone*.
 2. **Python-Umgebung:** PyCharm fragt meist von selbst nach einer virtuellen Umgebung (`.venv`) → *OK*.
    Falls nicht: *File → Settings → Project → Python Interpreter → Add Interpreter → Virtualenv*.
 3. **Bibliotheken installieren:** Unten in PyCharm das *Terminal* oeffnen und eingeben:
