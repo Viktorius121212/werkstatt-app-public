@@ -108,13 +108,13 @@ Das Repository ist privat, darum braucht der Server einen **Lese-Zugang**:
    **Developer settings** → **Personal access tokens** → **Fine-grained tokens**
    → **Generate new token**.
 2. Name: `server-werkstatt`, Ablauf: z. B. 1 Jahr.
-   **Repository access**: *Only select repositories* → `werkstatt-app`.
+   **Repository access**: *Only select repositories* → `werkstatt-app-public`.
    **Permissions** → *Repository permissions* → **Contents: Read-only**.
 3. **Generate token**, den Token (beginnt mit `github_pat_`) kopieren.
 
 Auf dem Server:
 ```
-git clone https://github.com/Viktorius121212/werkstatt-app-public.git
+git clone https://github.com/Viktorius121212/werkstatt-app-public.git werkstatt-app
 ```
 - Username: `Viktorius121212`
 - Password: den Token einfügen (in PowerShell mit **Rechtsklick**). Es wird nichts angezeigt, das ist normal. Enter.
